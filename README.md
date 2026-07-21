@@ -13,11 +13,6 @@ Student-Mental-Health-Monitoring-App/
 ├── Mobile/                    # React Native (Expo) Mobile Client
 │   ├── assets/                # Application icons, splash screens, & images
 │   ├── src/                   # Source code
-│   │   ├── components/        # Reusable UI components
-│   │   ├── navigation/        # Stack & tab navigation configs
-│   │   ├── screens/           # Core feature views & pages
-│   │   ├── theme/             # Dark/Light mode theme configurations
-│   │   └── services/          # API integration layer
 │   ├── .gitignore             # Frontend git exclusion rules
 │   ├── app.json               # Expo configuration
 │   ├── eas.json               # Expo Application Services build config
