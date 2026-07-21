@@ -1,0 +1,542 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// CHANGE THIS to your computer's local network IP address before testing on
+// a physical phone. "localhost" or "127.0.0.1" only works from a simulator
+// running on the SAME machine as the Django server -- a real phone on your
+// WiFi network needs your computer's actual LAN IP.
+export const API_BASE_URL = "http://192.168.1.125:8000/api";
+
+const ACCESS_TOKEN_KEY = "accessToken";
+const REFRESH_TOKEN_KEY = "refreshToken";
+
+// --- Interfaces ----------------------------------------------------------
+
+export interface ApiUser {
+  id: string;
+  username: string;
+  email: string;
+  full_name: string;
+  role: "student" | "counsellor" | "admin";
+  is_anonymous_mode: boolean;
+  university_id: string | null;
+  counsellor_approval_status: "pending" | "approved" | "rejected" | null;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  full_name: string;
+  role?: "student" | "counsellor";
+  specialization?: string;
+  bio?: string;
+}
+
+export interface ApiQuestion {
+  id: string;            // Using string type for Django backend UUID keys
+  order: number;         // Matches 'order' from AssessmentQuestionSerializer
+  text: string;
+  subscale: string | null;
+  is_reverse_scored: boolean;
+}
+
+export interface ApiTemplateResponse {
+  id: string;            // Template ID for reference during submission
+  key: "pss10" | "dass21";
+  name: string;          // Matches 'name' field on backend template
+  response_scale_max: number;
+  questions: ApiQuestion[];
+}
+
+export interface ApiMoodEntry {
+  id: string;
+  user: string;
+  student_name: string;
+  mood_index: number;
+  entry_date: string;    // "YYYY-MM-DD"
+  created_at: string;
+}
+
+export interface ApiAvailabilitySlot {
+  id: string;
+  weekday: number;       // backend convention: 0 = Monday ... 6 = Sunday
+  weekday_display: string;
+  slot_time: string;     // "HH:MM:SS"
+}
+
+export interface ApiCounsellor {
+  id: string;
+  name: string;
+  specialization: string | null;
+  bio: string | null;
+  is_available: boolean;
+  availability_slots: ApiAvailabilitySlot[];
+}
+
+export interface ApiAppointment {
+  id: string;
+  user: string;
+  student_name: string;
+  counsellor: string;
+  counsellor_name: string;
+  appointment_date: string; // ISO datetime
+  notes: string | null;
+  status: "upcoming" | "completed" | "cancelled";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApiMessage {
+  id: string;
+  room: string;
+  sender: string;
+  sender_name: string;
+  message_text: string;
+  is_read: boolean;
+  sent_at: string;
+}
+
+export interface ApiChatRoom {
+  id: string;
+  user: string;
+  student_name: string;
+  counsellor: string;
+  counsellor_name: string;
+  created_at: string;
+  last_message: ApiMessage | null;
+}
+
+export interface ApiAssessmentSubmission {
+  id: string;
+  user: string;
+  template: string;
+  template_key: "pss10" | "dass21";
+  completed_at: string;
+  total_score: number | null;
+  depression_score: number | null;
+  anxiety_score: number | null;
+  stress_score: number | null;
+  severity_label: string;
+}
+
+export interface ApiEngagementSummaryRow {
+  tool_type: "breathing" | "relaxation" | "music";
+  completed_count: number;
+}
+
+export interface ApiStudentInsights {
+  student_name: string;
+  assessment_history: ApiAssessmentSubmission[];
+  engagement_summary: ApiEngagementSummaryRow[];
+  appointments: ApiAppointment[];
+}
+
+export interface ApiCampusInsights {
+  dass21_campus_averages: { depression_avg: number | null; anxiety_avg: number | null; stress_avg: number | null };
+  screening_by_anonymity: {
+    user__is_anonymous_mode: boolean;
+    submission_count: number;
+    avg_depression: number | null;
+    avg_anxiety: number | null;
+    avg_stress: number | null;
+  }[];
+  top_resources: { content__title: string; view_count: number }[];
+}
+
+export interface ApiAdminDashboard {
+  distress_trend_by_week: { week: string; avg_depression: number | null; avg_anxiety: number | null; avg_stress: number | null }[];
+  counsellor_load: {
+    counsellor_name: string;
+    total_slots: number;
+    total_appointments: number;
+    completed: number;
+    cancelled: number;
+    upcoming: number;
+  }[];
+  anonymous_vs_named: { anonymous: number; named: number };
+  feature_popularity: { tool_type: string; completed_count: number }[];
+}
+
+export interface ApiPendingCounsellor {
+  id: string; // Counsellor profile id
+  user: ApiUser;
+  specialization: string | null;
+  bio: string | null;
+  approval_status: string;
+}
+
+// --- Token Storage -----------------------------------------------------
+
+async function getAccessToken(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(ACCESS_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function getRefreshToken(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function storeTokens(access: string, refresh: string): Promise<void> {
+  await Promise.all([
+    AsyncStorage.setItem(ACCESS_TOKEN_KEY, access),
+    AsyncStorage.setItem(REFRESH_TOKEN_KEY, refresh),
+  ]);
+}
+
+export async function clearTokens(): Promise<void> {
+  await Promise.all([
+    AsyncStorage.removeItem(ACCESS_TOKEN_KEY),
+    AsyncStorage.removeItem(REFRESH_TOKEN_KEY),
+  ]);
+}
+
+// --- Error Formatting ----------------------------------------------------
+
+function formatApiError(err: any): string {
+  if (!err || typeof err !== "object") return "Something went wrong. Please try again.";
+  if (err.detail) return String(err.detail);
+  const firstKey = Object.keys(err)[0];
+  if (firstKey) {
+    const val = err[firstKey];
+    const message = Array.isArray(val) ? val[0] : val;
+    return firstKey === "non_field_errors" ? String(message) : `${firstKey}: ${message}`;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+export async function parseErrorResponse(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    return formatApiError(body);
+  } catch {
+    return `Request failed (${res.status}).`;
+  }
+}
+
+// --- Core Fetch Wrapper & Race Condition Handling ------------------------
+
+let isRefreshing = false;
+let refreshSubscribers: ((token: string) => void)[] = [];
+
+function subscribeTokenRefresh(cb: (token: string) => void) {
+  refreshSubscribers.push(cb);
+}
+
+function onRefreshed(token: string) {
+  refreshSubscribers.map((cb) => cb(token));
+  refreshSubscribers = [];
+}
+
+export async function apiFetch(path: string, options: RequestInit = {}, allowRetry = true): Promise<Response> {
+  let token = await getAccessToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+
+  // Handle Token Refreshing smoothly without breaking parallel queries
+  if (response.status === 401 && allowRetry) {
+    if (!isRefreshing) {
+      isRefreshing = true;
+      const refreshed = await tryRefreshAccessToken();
+      isRefreshing = false;
+      
+      if (refreshed) {
+        const newToken = await getAccessToken();
+        onRefreshed(newToken || "");
+        
+        const retryHeaders = { ...headers };
+        if (newToken) retryHeaders["Authorization"] = `Bearer ${newToken}`;
+        return fetch(`${API_BASE_URL}${path}`, { ...options, headers: retryHeaders });
+      }
+    } else {
+      // Fall in line and wait for the running refresh token endpoint query to finish
+      return new Promise((resolve) => {
+        subscribeTokenRefresh((newToken) => {
+          const retryHeaders = { ...headers };
+          if (newToken) retryHeaders["Authorization"] = `Bearer ${newToken}`;
+          resolve(fetch(`${API_BASE_URL}${path}`, { ...options, headers: retryHeaders }));
+        });
+      });
+    }
+  }
+
+  return response;
+}
+
+async function tryRefreshAccessToken(): Promise<boolean> {
+  const refresh = await getRefreshToken();
+  if (!refresh) return false;
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    await AsyncStorage.setItem(ACCESS_TOKEN_KEY, data.access);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- Public Auth API ---------------------------------------------------------
+
+export async function registerUser(payload: RegisterPayload): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/register/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, role: payload.role || "student" }),
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+}
+
+export async function loginUser(identifier: string, password: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/token/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier, password }),
+  });
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("Incorrect email/username or password.");
+    throw new Error(await parseErrorResponse(res));
+  }
+  const data = await res.json();
+  await storeTokens(data.access, data.refresh);
+}
+
+export async function registerAnonymous(deviceId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/register-anonymous/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: deviceId }), 
+  });
+  
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  const data = await res.json();
+  await storeTokens(data.access, data.refresh);
+}
+
+export async function fetchMe(): Promise<ApiUser> {
+  const res = await apiFetch("/me/");
+  if (!res.ok) throw new Error("Not logged in.");
+  return res.json();
+}
+
+export async function logoutLocal(): Promise<void> {
+  await clearTokens();
+}
+
+// --- Mood entries ---------------------------------------------------------
+
+export async function fetchMoodHistory(): Promise<ApiMoodEntry[]> {
+  const res = await apiFetch("/moods/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function logMood(moodIndex: number): Promise<ApiMoodEntry> {
+  const res = await apiFetch("/moods/", {
+    method: "POST",
+    body: JSON.stringify({ mood_index: moodIndex }),
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Assessment Endpoints ------------------------------------------------
+
+export async function fetchAssessmentsTemplate(title: "PSS-10" | "DASS-21"): Promise<ApiTemplateResponse> {
+  const res = await apiFetch("/questionnaires/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  
+  const data = await res.json();
+
+  if (Array.isArray(data)) {
+    const targetKey = title === "PSS-10" ? "pss10" : "dass21";
+    const template = data.find((item: any) => item.key === targetKey);
+    
+    if (!template) {
+      throw new Error(`Assessment template ${title} not found in database.`);
+    }
+    return template;
+  }
+
+  return data;
+}
+
+export async function submitAssessment(templateId: string, rawSubmissions: Record<string, number>): Promise<ApiAssessmentSubmission> {
+  const formattedAnswers = Object.entries(rawSubmissions).map(([questionId, value]) => ({
+    question: questionId,
+    raw_value: value
+  }));
+
+  const res = await apiFetch("/assessments/", {
+    method: "POST",
+    body: JSON.stringify({
+      template: templateId,
+      answers: formattedAnswers
+    }),
+  });
+  
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Counsellors -----------------------------------------------------
+
+export async function fetchCounsellors(): Promise<ApiCounsellor[]> {
+  const res = await apiFetch("/counsellors/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Appointments ------------------------------------------------------
+
+export async function fetchAppointments(): Promise<ApiAppointment[]> {
+  const res = await apiFetch("/appointments/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function createAppointment(payload: {
+  counsellor: string;
+  appointment_date: string;
+  notes?: string;
+}): Promise<ApiAppointment> {
+  const res = await apiFetch("/appointments/", { method: "POST", body: JSON.stringify(payload) });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function updateAppointment(
+  id: string,
+  payload: Partial<{ appointment_date: string; notes: string; status: ApiAppointment["status"]; counsellor: string }>
+): Promise<ApiAppointment> {
+  const res = await apiFetch(`/appointments/${id}/`, { method: "PATCH", body: JSON.stringify(payload) });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Chat ------------------------------------------------------------
+
+export async function fetchOrCreateChatRoom(counsellorId: string): Promise<ApiChatRoom> {
+  const res = await apiFetch("/chatrooms/", { method: "POST", body: JSON.stringify({ counsellor: counsellorId }) });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function fetchMessages(roomId: string): Promise<ApiMessage[]> {
+  const res = await apiFetch(`/chatrooms/${roomId}/messages/`);
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function sendMessage(roomId: string, text: string): Promise<ApiMessage> {
+  const res = await apiFetch(`/chatrooms/${roomId}/messages/`, {
+    method: "POST",
+    body: JSON.stringify({ message_text: text }),
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Counsellor insights (micro + macro) --------------------------------
+
+export async function fetchMyStudents(): Promise<ApiUser[]> {
+  const res = await apiFetch("/counsellor/students/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function fetchStudentInsights(userId: string): Promise<ApiStudentInsights> {
+  const res = await apiFetch(`/counsellor/students/${userId}/insights/`);
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function fetchCampusInsights(): Promise<ApiCampusInsights> {
+  const res = await apiFetch("/counsellor/campus-insights/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function fetchMyAppointmentsAsCounsellor(): Promise<ApiAppointment[]> {
+  const res = await apiFetch("/appointments/mine-as-counsellor/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+// --- Admin dashboard + counsellor approval ------------------------------
+
+export async function fetchAdminDashboard(): Promise<ApiAdminDashboard> {
+  const res = await apiFetch("/admin/dashboard/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function fetchPendingCounsellors(): Promise<ApiPendingCounsellor[]> {
+  const res = await apiFetch("/counsellors/pending/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function approveCounsellor(counsellorProfileId: string, approve: boolean): Promise<void> {
+  const res = await apiFetch(`/counsellors/${counsellorProfileId}/approve/`, {
+    method: "POST",
+    body: JSON.stringify({ approve }),
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+}
+
+// --- Counselor Availability Management -----------------------------
+
+// --- Counselor Availability Management -----------------------------
+
+export async function fetchMyAvailabilitySlots(): Promise<ApiAvailabilitySlot[]> {
+  // Updated from '/counsellor/availability/' to match Django backend config
+  const res = await apiFetch("/availability-slots/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function createAvailabilitySlot(payload: {
+  weekday: number;
+  slot_time: string;
+}): Promise<ApiAvailabilitySlot> {
+  // Updated endpoint target to match views.AvailabilitySlotListCreateView
+  const res = await apiFetch("/availability-slots/", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}
+
+export async function deleteAvailabilitySlot(id: string): Promise<void> {
+  // Updated path pattern to use the designated UUID detail routing
+  const res = await apiFetch(`/availability-slots/${id}/`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+}
+
+// --- Counselor Chat Portal Operations ------------------------------
+
+export async function fetchCounsellorChatRooms(): Promise<ApiChatRoom[]> {
+  const res = await apiFetch("/chatrooms/");
+  if (!res.ok) throw new Error(await parseErrorResponse(res));
+  return res.json();
+}

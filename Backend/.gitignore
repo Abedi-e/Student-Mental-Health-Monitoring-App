@@ -1,0 +1,27 @@
+# Python virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# Byte-compiled / cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local database (keeps user test data off GitHub)
+*.sqlite3
+*.db
+
+# Environment variables & sensitive credentials
+.env
+local_settings.py
+
+# Django static & media uploads
+/staticfiles/
+/media/
+
+# Logs & OS metadata
+*.log
+.DS_Store
+Thumbs.db
