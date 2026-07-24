@@ -3,8 +3,13 @@ import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, KeyboardAvoidin
 import * as SplashScreen from "expo-splash-screen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+
+// Context
+import { ThemeProvider, useTheme } from "./src/context/ThemeContext";
 
 // Relative path imports going into your src folder
+import "./global.css"; // Must be imported at the top of your app entry point
 import LandingScreen from "./src/LandingScreen";
 import WelcomeScreen from "./src/WelcomeScreen";
 import AuthScreens from "./src/AuthScreens";
@@ -46,34 +51,31 @@ try {
   console.warn("Native splash screen initialization skipped:", e);
 }
 
-const PAGES_WITH_HEADER: Page[] = [
-  "dashboard",
-  "profile",
-  "help",
-  "notifications",
-  "wellnessTools",
-  "startAssessment",
-  "counsellorList",
-  "counsellorChat",
-  "bookAppointment",
-  "breathingExercise",
-  "relaxationSession",
-  "calmingMusic",
-  "wellnessResources",
-];
-
 function homePageForRole(role: string): Page {
   if (role === "counsellor") return "counsellorDashboard";
   if (role === "admin") return "adminDashboard";
   return "dashboard";
 }
 
-// Wrapper for your core App logic to ensure SafeAreaProvider is always available at the root level
+// Wrapper for Root Providers
 export default function App() {
   return (
     <SafeAreaProvider>
-      <MainAppFlow />
+      <ThemeProvider>
+        <MainAppWithStatusBar />
+      </ThemeProvider>
     </SafeAreaProvider>
+  );
+}
+
+function MainAppWithStatusBar() {
+  const { colorScheme } = useTheme();
+
+  return (
+    <>
+      <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
+      <MainAppFlow />
+    </>
   );
 }
 
@@ -98,14 +100,8 @@ function MainAppFlow() {
   useEffect(() => {
     async function prepareApp() {
       try {
-        // --- TEMPORARY SESSION WIPE (Option 2) ---
-        // Comment out or delete the line below after you log in successfully once!
-        // await clearTokens(); 
-        
-        // 1. Give the native layout rendering cycle 100ms to mount and stabilize
         await new Promise((resolve) => setTimeout(resolve, 100));
 
-        // 2. Fetch session data
         const user = await fetchMe();
         setUserProfile({
           name: user.full_name,
@@ -119,10 +115,7 @@ function MainAppFlow() {
       } catch (error) {
         console.log("No active session found:", error);
       } finally {
-        // 3. Complete checking session state
         setCheckingSession(false);
-        
-        // 4. Safely hide native splash screen without blocking execution
         try {
           await SplashScreen.hideAsync();
         } catch (splashError) {
@@ -513,13 +506,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-start", // Fixed typo here
+    justifyContent: "flex-start",
     height: 56, 
     zIndex: 10, 
   },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: "center",
+    justifyContent: "center", // Correct React Native property
     paddingBottom: 40,
   },
 });
