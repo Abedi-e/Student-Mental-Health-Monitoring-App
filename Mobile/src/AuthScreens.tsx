@@ -1,11 +1,11 @@
 import React, { useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { registerUser, loginUser, registerAnonymous, fetchMe, ApiUser } from "./api";
 import PasswordStrengthChecklist, { isPasswordStrong } from "./PasswordStrengthChecklist";
 import * as Crypto from "expo-crypto";
 
-// A pure JS fallback UUID generator to avoid dependency issues
+// Pure JS fallback UUID generator
 const generateSimpleUUID = (): string => {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -14,28 +14,39 @@ const generateSimpleUUID = (): string => {
   });
 };
 
-// Creating a unified type string literal that perfectly matches your App router architecture
 type PageTarget = "landing" | "welcome" | "login" | "register" | "dashboard";
-
 type RegisterRole = "student" | "counsellor";
 
 interface AuthScreensProps {
   type: "login" | "register";
   onNavigate: (page: PageTarget) => void;
-  // Fires with the authoritative user profile straight from the backend
-  // after a successful login or register+login. App.tsx uses this to set
-  // the real, server-confirmed name/role -- not just what was typed in.
   onAuthSuccess?: (user: ApiUser) => void;
+  /** Optional callback to trigger reset password via your backend API */
+  onRequestPasswordReset?: (email: string) => Promise<void>;
 }
 
-export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScreensProps): React.JSX.Element {
+export default function AuthScreens({
+  type,
+  onNavigate,
+  onAuthSuccess,
+  onRequestPasswordReset,
+}: AuthScreensProps): React.JSX.Element {
   const isLogin = type === "login";
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [anonLoading, setAnonLoading] = useState(false); // New state variable tracking anonymous authentication steps
+  const [anonLoading, setAnonLoading] = useState(false);
   const [role, setRole] = useState<RegisterRole>("student");
-  const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "", specialization: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    specialization: "",
+  });
 
   const updateForm = (key: keyof typeof form, val: string) =>
     setForm((p) => ({ ...p, [key]: val }));
@@ -43,19 +54,14 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
   const handleAnonymousLogin = async () => {
     setAnonLoading(true);
     try {
-      // 1. Look up if an installation tracking device key is already stored locally
       let deviceId = await AsyncStorage.getItem("STABLE_DEVICE_UUID");
 
       if (!deviceId) {
-        // 2. Generate a permanent identity signature for this clean app install
         deviceId = Crypto.randomUUID();
         await AsyncStorage.setItem("STABLE_DEVICE_UUID", deviceId);
       }
 
-      // 3. Request JWT tokens from Django backend using this device ID signature
       await registerAnonymous(deviceId);
-
-      // 4. Resolve the authenticated user context object profile configuration details
       const user = await fetchMe();
 
       if (onAuthSuccess) {
@@ -73,9 +79,39 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
     }
   };
 
+  const handleResetPassword = async () => {
+    if (!form.email.trim()) {
+      Alert.alert("Missing Email", "Please enter your email address to receive a reset link.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (onRequestPasswordReset) {
+        await onRequestPasswordReset(form.email.trim());
+      } else {
+        // Fallback simulated delay if function isn't provided
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      setResetSent(true);
+    } catch (err: any) {
+      Alert.alert(
+        "Request Failed",
+        err?.message || "Could not send password reset email. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!form.email.trim() || !form.password) {
-      Alert.alert("Missing info", isLogin ? "Please enter your email/username and password." : "Please enter your email and password.");
+      Alert.alert(
+        "Missing info",
+        isLogin
+          ? "Please enter your email/username and password."
+          : "Please enter your email and password."
+      );
       return;
     }
     if (!isLogin) {
@@ -84,7 +120,10 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
         return;
       }
       if (!isPasswordStrong(form.password)) {
-        Alert.alert("Password too weak", "Please meet all the password requirements shown below before continuing.");
+        Alert.alert(
+          "Password too weak",
+          "Please meet all the password requirements shown below before continuing."
+        );
         return;
       }
       if (form.password !== form.confirmPassword) {
@@ -115,47 +154,158 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
     } catch (err: any) {
       Alert.alert(
         isLogin ? "Incorrect login" : "Registration failed",
-        err?.message || (isLogin ? "Incorrect email/username or password. Please try again." : "Please try again.")
+        err?.message ||
+          (isLogin
+            ? "Incorrect email/username or password. Please try again."
+            : "Please try again.")
       );
     } finally {
       setSubmitting(false);
     }
   };
 
+  // --- Render Forgot Password Screen View ---
+  if (isForgotPassword) {
+    return (
+      <View className="w-full items-center justify-center px-7">
+        <View className="w-30 h-30 rounded-full bg-sky-400 dark:bg-sky-500 items-center justify-center mb-6 mt-2.5">
+          <Text className="text-5xl">{resetSent ? "📬" : "🔑"}</Text>
+        </View>
+
+        <Text className="text-2xl font-bold text-sky-950 dark:text-sky-100 text-center">
+          {resetSent ? "Check Your Email" : "Reset Password"}
+        </Text>
+        <Text className="mt-2.5 text-lg text-slate-600 dark:text-slate-300 text-center mb-7">
+          {resetSent
+            ? `We have sent password reset instructions to ${form.email}`
+            : "Enter your account email and we'll send you a link to reset your password"}
+        </Text>
+
+        {!resetSent ? (
+          <>
+            <View className="w-full mb-5">
+              <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+                Email Address
+              </Text>
+              <TextInput
+                value={form.email}
+                onChangeText={(v) => updateForm("email", v)}
+                placeholder="you@example.com"
+                placeholderTextColor="#94a3b8"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                className="w-full bg-white dark:bg-slate-800 rounded-2xl px-4 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
+              />
+            </View>
+
+            <TouchableOpacity
+              className={`w-full bg-sky-400 dark:bg-sky-500 py-4 rounded-2xl my-2.5 ${
+                submitting ? "opacity-60" : "active:bg-sky-500 dark:active:bg-sky-600"
+              }`}
+              activeOpacity={0.7}
+              onPress={handleResetPassword}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <Text className="text-white text-center text-lg font-semibold">
+                  Send Reset Link
+                </Text>
+              )}
+            </TouchableOpacity>
+          </>
+        ) : (
+          <TouchableOpacity
+            className="w-full bg-sky-400 dark:bg-sky-500 py-4 rounded-2xl my-2.5 active:bg-sky-500 dark:active:bg-sky-600"
+            activeOpacity={0.7}
+            onPress={() => {
+              setResetSent(false);
+              setIsForgotPassword(false);
+            }}
+          >
+            <Text className="text-white text-center text-lg font-semibold">
+              Return to Login
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <TouchableOpacity
+          onPress={() => {
+            setResetSent(false);
+            setIsForgotPassword(false);
+          }}
+          activeOpacity={0.7}
+          className="mt-4 mb-5"
+        >
+          <Text className="text-base font-bold text-sky-950 dark:text-sky-300">
+            ← Back to Login
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // --- Render Standard Login / Register Views ---
   return (
-    <View style={styles.container}>
-      {/* Centered Circular Logo Frame matching Landing Screen */}
-      <View style={styles.logoCircle}>
-        <Text style={styles.logoEmoji}>{isLogin ? "🔐" : "✨"}</Text>
+    <View className="w-full items-center justify-center px-7">
+      {/* Centered Circular Logo Frame */}
+      <View className="w-30 h-30 rounded-full bg-sky-400 dark:bg-sky-500 items-center justify-center mb-6 mt-2.5">
+        <Text className="text-5xl">{isLogin ? "🔐" : "✨"}</Text>
       </View>
 
-      <Text style={styles.title}>{isLogin ? "Welcome Back" : "Create Account"}</Text>
-      <Text style={styles.subtitle}>
+      <Text className="text-2xl font-bold text-sky-950 dark:text-sky-100 text-center">
+        {isLogin ? "Welcome Back" : "Create Account"}
+      </Text>
+      <Text className="mt-2.5 text-lg text-slate-600 dark:text-slate-300 text-center mb-7">
         {isLogin ? "Sign in to continue your journey" : "Begin your mindfulness journey today"}
       </Text>
 
-      <View style={styles.formContainer}>
+      <View className="w-full mb-2.5">
         {!isLogin && (
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>I am a...</Text>
-            <View style={styles.roleRow}>
+          <View className="w-full mb-5">
+            <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+              I am a...
+            </Text>
+            <View className="flex-row w-full gap-3">
               <TouchableOpacity
                 onPress={() => setRole("student")}
                 activeOpacity={0.8}
-                style={[styles.roleOption, role === "student" && styles.roleOptionSelected]}
+                className={`flex-1 rounded-2xl py-3.5 items-center border-[1.5px] ${
+                  role === "student"
+                    ? "bg-sky-400 dark:bg-sky-500 border-sky-400 dark:border-sky-500"
+                    : "bg-white dark:bg-slate-800 border-sky-900/10 dark:border-slate-700"
+                }`}
               >
-                <Text style={[styles.roleOptionText, role === "student" && styles.roleOptionTextSelected]}>🎓 Student</Text>
+                <Text
+                  className={`text-base font-semibold ${
+                    role === "student" ? "text-white" : "text-sky-950 dark:text-sky-100"
+                  }`}
+                >
+                  🎓 Student
+                </Text>
               </TouchableOpacity>
+
               <TouchableOpacity
                 onPress={() => setRole("counsellor")}
                 activeOpacity={0.8}
-                style={[styles.roleOption, role === "counsellor" && styles.roleOptionSelected]}
+                className={`flex-1 rounded-2xl py-3.5 items-center border-[1.5px] ${
+                  role === "counsellor"
+                    ? "bg-sky-400 dark:bg-sky-500 border-sky-400 dark:border-sky-500"
+                    : "bg-white dark:bg-slate-800 border-sky-900/10 dark:border-slate-700"
+                }`}
               >
-                <Text style={[styles.roleOptionText, role === "counsellor" && styles.roleOptionTextSelected]}>🩺 Counsellor</Text>
+                <Text
+                  className={`text-base font-semibold ${
+                    role === "counsellor" ? "text-white" : "text-sky-950 dark:text-sky-100"
+                  }`}
+                >
+                  🩺 Counsellor
+                </Text>
               </TouchableOpacity>
             </View>
             {role === "counsellor" && (
-              <Text style={styles.roleNote}>
+              <Text className="text-xs text-slate-600 dark:text-slate-400 mt-2.5 leading-4">
                 Counsellor accounts require admin approval before you can see student data. You can still log in
                 right away, but your dashboard will show "pending" until then.
               </Text>
@@ -164,78 +314,109 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
         )}
 
         {!isLogin && (
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Full Name</Text>
+          <View className="w-full mb-5">
+            <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+              Full Name
+            </Text>
             <TextInput
               value={form.name}
               onChangeText={(v) => updateForm("name", v)}
               placeholder="Jane Doe"
-              placeholderTextColor="rgba(91, 107, 122, 0.4)"
-              style={styles.input}
+              placeholderTextColor="#94a3b8"
+              className="w-full bg-white dark:bg-slate-800 rounded-2xl px-4 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
             />
           </View>
         )}
 
         {!isLogin && role === "counsellor" && (
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Specialization (optional)</Text>
+          <View className="w-full mb-5">
+            <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+              Specialization (optional)
+            </Text>
             <TextInput
               value={form.specialization}
               onChangeText={(v) => updateForm("specialization", v)}
               placeholder="e.g. Anxiety & Stress"
-              placeholderTextColor="rgba(91, 107, 122, 0.4)"
-              style={styles.input}
+              placeholderTextColor="#94a3b8"
+              className="w-full bg-white dark:bg-slate-800 rounded-2xl px-4 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
             />
           </View>
         )}
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>{isLogin ? "Email or Username" : "Email Address"}</Text>
+        <View className="w-full mb-5">
+          <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+            {isLogin ? "Email or Username" : "Email Address"}
+          </Text>
           <TextInput
             value={form.email}
             onChangeText={(v) => updateForm("email", v)}
             placeholder={isLogin ? "you@example.com or username" : "you@example.com"}
-            placeholderTextColor="rgba(91, 107, 122, 0.4)"
+            placeholderTextColor="#94a3b8"
             keyboardType={isLogin ? "default" : "email-address"}
             autoCapitalize="none"
-            style={styles.input}
+            className="w-full bg-white dark:bg-slate-800 rounded-2xl px-4 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
           />
         </View>
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Password</Text>
-          <View style={styles.passwordWrapper}>
+        <View className="w-full mb-2">
+          <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+            Password
+          </Text>
+          <View className="w-full relative justify-center">
             <TextInput
               value={form.password}
               onChangeText={(v) => updateForm("password", v)}
               placeholder={isLogin ? "••••••••" : "Create a password"}
-              placeholderTextColor="rgba(91, 107, 122, 0.4)"
+              placeholderTextColor="#94a3b8"
               secureTextEntry={!showPass}
               autoCapitalize="none"
-              style={[styles.input, styles.passwordField]}
+              className="w-full bg-white dark:bg-slate-800 rounded-2xl pl-4 pr-12 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
             />
-            <TouchableOpacity onPress={() => setShowPass(!showPass)} style={styles.eyeIcon} activeOpacity={0.7}>
-              <Text style={styles.eyeEmoji}>{showPass ? "🙈" : "👁️"}</Text>
+            <TouchableOpacity 
+              onPress={() => setShowPass(!showPass)} 
+              className="absolute right-4 justify-center" 
+              activeOpacity={0.7}
+            >
+              <Text className="text-xl">{showPass ? "🙈" : "👁️"}</Text>
             </TouchableOpacity>
           </View>
           {!isLogin && <PasswordStrengthChecklist password={form.password} />}
         </View>
 
+        {/* Forgot Password Link on Login Screen */}
+        {isLogin && (
+          <TouchableOpacity
+            onPress={() => setIsForgotPassword(true)}
+            activeOpacity={0.7}
+            className="self-end mb-4 pt-1"
+          >
+            <Text className="text-sm font-semibold text-sky-950 dark:text-sky-300">
+              Forgot password?
+            </Text>
+          </TouchableOpacity>
+        )}
+
         {!isLogin && (
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Confirm Password</Text>
-            <View style={styles.passwordWrapper}>
+          <View className="w-full mb-5 mt-3">
+            <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-2 self-start">
+              Confirm Password
+            </Text>
+            <View className="w-full relative justify-center">
               <TextInput
                 value={form.confirmPassword}
                 onChangeText={(v) => updateForm("confirmPassword", v)}
                 placeholder="Re-enter your password"
-                placeholderTextColor="rgba(91, 107, 122, 0.4)"
+                placeholderTextColor="#94a3b8"
                 secureTextEntry={!showConfirmPass}
                 autoCapitalize="none"
-                style={[styles.input, styles.passwordField]}
+                className="w-full bg-white dark:bg-slate-800 rounded-2xl pl-4 pr-12 py-3.5 text-base text-sky-950 dark:text-slate-100 border border-sky-900/10 dark:border-slate-700"
               />
-              <TouchableOpacity onPress={() => setShowConfirmPass(!showConfirmPass)} style={styles.eyeIcon} activeOpacity={0.7}>
-                <Text style={styles.eyeEmoji}>{showConfirmPass ? "🙈" : "👁️"}</Text>
+              <TouchableOpacity 
+                onPress={() => setShowConfirmPass(!showConfirmPass)} 
+                className="absolute right-4 justify-center" 
+                activeOpacity={0.7}
+              >
+                <Text className="text-xl">{showConfirmPass ? "🙈" : "👁️"}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -243,7 +424,9 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
       </View>
 
       <TouchableOpacity
-        style={[styles.button, (submitting || anonLoading) && styles.buttonDisabled]}
+        className={`w-full bg-sky-400 dark:bg-sky-500 py-4 rounded-2xl my-2.5 ${
+          submitting || anonLoading ? "opacity-60" : "active:bg-sky-500 dark:active:bg-sky-600"
+        }`}
         activeOpacity={0.7}
         onPress={handleSubmit}
         disabled={submitting || anonLoading}
@@ -251,189 +434,42 @@ export default function AuthScreens({ type, onNavigate, onAuthSuccess }: AuthScr
         {submitting ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
-          <Text style={styles.buttonText}>{isLogin ? "Sign In" : "Create Account"}</Text>
+          <Text className="text-white text-center text-lg font-semibold">
+            {isLogin ? "Sign In" : "Create Account"}
+          </Text>
         )}
       </TouchableOpacity>
 
       {/* Persistent Idempotent Anonymous Quick Login Button Integration */}
       {isLogin && (
         <TouchableOpacity
-          style={[styles.anonButton, (submitting || anonLoading) && styles.buttonDisabled]}
+          className={`w-full bg-transparent border-[1.5px] border-sky-400 dark:border-sky-500 py-4 rounded-2xl mt-1 mb-2.5 ${
+            submitting || anonLoading ? "opacity-60" : "active:bg-sky-500/10"
+          }`}
           activeOpacity={0.7}
           onPress={handleAnonymousLogin}
           disabled={submitting || anonLoading}
         >
           {anonLoading ? (
-            <ActivityIndicator color="#67B5EB" />
+            <ActivityIndicator color="#38bdf8" />
           ) : (
-            <Text style={styles.anonButtonText}>Continue Anonymously</Text>
+            <Text className="text-sky-400 dark:text-sky-400 text-center text-lg font-semibold">
+              Continue Anonymously
+            </Text>
           )}
         </TouchableOpacity>
       )}
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>{isLogin ? "Don't have an account? " : "Already have an account? "}</Text>
+      <View className="flex-row justify-center items-center mt-2.5 mb-5">
+        <Text className="text-base text-slate-600 dark:text-slate-400">
+          {isLogin ? "Don't have an account? " : "Already have an account? "}
+        </Text>
         <TouchableOpacity onPress={() => onNavigate(isLogin ? "register" : "login")} activeOpacity={0.7}>
-          <Text style={styles.linkText}>{isLogin ? "Register" : "Login"}</Text>
+          <Text className="text-base font-bold text-sky-950 dark:text-sky-300">
+            {isLogin ? "Register" : "Login"}
+          </Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 30,
-  },
-  logoCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: "#67B5EB",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 25,
-    marginTop: 10,
-  },
-  logoEmoji: { fontSize: 50 },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#17496E",
-    textAlign: "center",
-  },
-  subtitle: {
-    marginTop: 10,
-    fontSize: 18,
-    color: "#5B6B7A",
-    textAlign: "center",
-    marginBottom: 30,
-  },
-  formContainer: {
-    width: "100%",
-    marginBottom: 10,
-  },
-  inputGroup: {
-    width: "100%",
-    marginBottom: 20,
-  },
-  label: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#17496E",
-    marginBottom: 8,
-    textAlign: "left",
-    alignSelf: "flex-start",
-  },
-  roleRow: {
-    flexDirection: "row",
-    width: "100%",
-    gap: 12,
-  },
-  roleOption: {
-    flex: 1,
-    backgroundColor: "white",
-    borderRadius: 15,
-    paddingVertical: 14,
-    alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(23, 73, 110, 0.1)",
-  },
-  roleOptionSelected: {
-    backgroundColor: "#67B5EB",
-    borderColor: "#67B5EB",
-  },
-  roleOptionText: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#17496E",
-  },
-  roleOptionTextSelected: {
-    color: "#ffffff",
-  },
-  roleNote: {
-    fontSize: 12,
-    color: "#5B6B7A",
-    marginTop: 10,
-    lineHeight: 17,
-  },
-  input: {
-    width: "100%",
-    backgroundColor: "white",
-    borderRadius: 15,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    fontSize: 16,
-    color: "#17496E",
-    borderWidth: 1,
-    borderColor: "rgba(23, 73, 110, 0.1)",
-  },
-  passwordWrapper: {
-    width: "100%",
-    position: "relative",
-    justifyContent: "center",
-  },
-  passwordField: {
-    paddingRight: 50,
-  },
-  eyeIcon: {
-    position: "absolute",
-    right: 16,
-    justifyContent: "center",
-  },
-  eyeEmoji: {
-    fontSize: 20,
-  },
-  button: {
-    width: "100%",
-    backgroundColor: "#67B5EB",
-    paddingVertical: 18,
-    borderRadius: 15,
-    marginTop: 10,
-    marginBottom: 10,
-  },
-  anonButton: {
-    width: "100%",
-    backgroundColor: "transparent",
-    borderWidth: 1.5,
-    borderColor: "#67B5EB",
-    paddingVertical: 18,
-    borderRadius: 15,
-    marginTop: 5,
-    marginBottom: 10,
-  },
-  anonButtonText: {
-    color: "#67B5EB",
-    textAlign: "center",
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: "white",
-    textAlign: "center",
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  footer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 10,
-    marginBottom: 20,
-  },
-  footerText: {
-    fontSize: 15,
-    color: "#5B6B7A",
-  },
-  linkText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#17496E",
-  },
-});

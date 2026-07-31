@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView, SafeAreaView, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import React, { useState, useCallback } from "react";
+import { View, Text, ScrollView, RefreshControl, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
 import AppHeader from "./AppHeader";
 import MultiLineChart from "./MultiLineChart";
 import BarChart from "./BarChart";
@@ -13,125 +15,226 @@ interface AdminDashboardScreenProps {
   onNavigate: (page: Page) => void;
 }
 
+// Helper to format ISO week/date strings without timezone offsets
 function shortWeek(iso: string): string {
-  const d = new Date(iso);
-  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()]} ${d.getDate()}`;
+  if (!iso) return "";
+  const parts = iso.split("T")[0].split("-");
+  if (parts.length < 3) return iso;
+
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  return (months[monthIdx] || "") + " " + day;
 }
 
-function round1(n: number | null): number {
-  return n === null ? 0 : Math.round(n * 10) / 10;
-}
-
-const TOOL_LABELS: Record<string, string> = { breathing: "Breathing", relaxation: "Relaxation", music: "Calming Music" };
+const TOOL_LABELS: Record<string, string> = {
+  breathing: "Breathing",
+  relaxation: "Relaxation",
+  music: "Calming Music",
+  journal: "Journaling",
+};
 
 export default function AdminDashboardScreen({ user, onOpenMenu, onNavigate }: AdminDashboardScreenProps) {
   const [data, setData] = useState<ApiAdminDashboard | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const d = await fetchAdminDashboard();
-        setData(d);
-      } catch (e: any) {
-        setError(e?.message || "Failed to load the dashboard.");
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const loadDashboard = useCallback(async (isSilent = false) => {
+    if (!isSilent) setLoading(true);
+    setError(null);
+
+    try {
+      const d = await fetchAdminDashboard();
+      setData(d);
+    } catch (e: any) {
+      if (!isSilent) setError(e?.message || "Failed to load the dashboard.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {}} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <Text style={styles.title}>Institutional Dashboard</Text>
-        <Text style={styles.subtitle}>Aggregate, operational metrics only -- no individual identities anywhere on this screen.</Text>
+  // Poll while screen is in focus; pause on navigation blur
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboard();
 
-        {loading && <ActivityIndicator color="#5dade2" style={{ marginTop: 24 }} />}
-        {!loading && error && <Text style={styles.errorText}>{error}</Text>}
+      const intervalId = setInterval(() => {
+        loadDashboard(true);
+      }, 10000);
+
+      return () => clearInterval(intervalId);
+    }, [loadDashboard])
+  );
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    loadDashboard(true);
+  }, [loadDashboard]);
+
+  return (
+    <SafeAreaView className="flex-1 bg-slate-900">
+      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {"Profile"}} />
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#5dade2" />
+        }
+      >
+        <Text className="text-cyan-200 font-bold text-2xl text-center mt-4">
+          Institutional Dashboard
+        </Text>
+        <Text className="text-slate-400 text-xs text-center mt-2 mb-4 leading-5">
+          Aggregate, operational metrics updated live. No individual identities anywhere on this screen.
+        </Text>
+
+        {loading && !refreshing && <ActivityIndicator color="#5dade2" className="mt-6" />}
+        {!loading && error && <Text className="text-red-500 text-sm text-center mt-6">{error}</Text>}
 
         {!loading && data && (
           <>
-            <Text style={styles.sectionTitle}>Campus Distress Trend (Weekly)</Text>
-            {data.distress_trend_by_week.length === 0 ? (
-              <Text style={styles.emptyText}>Not enough assessment data yet to chart a trend.</Text>
+            {/* --- OVERALL MOOD TRACKER CHART --- */}
+            <Text className="text-cyan-200 font-bold text-base mt-5 mb-2.5">
+              Overall Campus Mood Index
+            </Text>
+            {!data.mood_trend_by_week || data.mood_trend_by_week.length === 0 ? (
+              <Text className="text-slate-500 text-xs">No mood check-ins logged yet.</Text>
             ) : (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chartCard}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="bg-slate-800 rounded-2xl p-3 shadow-sm">
                 <MultiLineChart
-                  xLabels={data.distress_trend_by_week.map((w) => shortWeek(w.week))}
+                  xLabels={data.mood_trend_by_week.map((w) => shortWeek(w.week))}
                   series={[
-                    { label: "Depression", color: "#5dade2", points: data.distress_trend_by_week.map((w) => w.avg_depression) },
-                    { label: "Anxiety", color: "#f0a830", points: data.distress_trend_by_week.map((w) => w.avg_anxiety) },
-                    { label: "Stress", color: "#ef4444", points: data.distress_trend_by_week.map((w) => w.avg_stress) },
+                    {
+                      label: "Avg Mood Rating",
+                      color: "#10b981", // Emerald Green
+                      points: data.mood_trend_by_week.map((w) => w.avg_mood ?? 0),
+                    },
                   ]}
                 />
               </ScrollView>
             )}
 
-            <Text style={styles.sectionTitle}>Privacy Engagement</Text>
-            <View style={styles.statRow}>
-              <StatCard label="Anonymous students" value={data.anonymous_vs_named.anonymous} />
-              <StatCard label="Named students" value={data.anonymous_vs_named.named} />
+            {/* --- REAL-TIME FEATURE POPULARITY --- */}
+            <View className="flex-row items-center justify-between mt-5 mb-2.5">
+              <Text className="text-cyan-200 font-bold text-base">
+                Feature Popularity
+              </Text>
+              <Text className="text-emerald-400 text-[10px] font-semibold uppercase tracking-wider">
+                ● Live Updates
+              </Text>
             </View>
 
-            <Text style={styles.sectionTitle}>Feature Popularity</Text>
-            {data.feature_popularity.length === 0 ? (
-              <Text style={styles.emptyText}>No completed wellness-tool sessions logged yet.</Text>
+            {!data.feature_popularity || data.feature_popularity.length === 0 ? (
+              <Text className="text-slate-500 text-xs">
+                No completed wellness-tool sessions logged yet.
+              </Text>
             ) : (
-              <View style={styles.chartCard}>
+              <View className="bg-slate-800 rounded-2xl p-3 shadow-sm">
                 <BarChart
-                  data={data.feature_popularity.map((f) => ({ label: TOOL_LABELS[f.tool_type] || f.tool_type, value: f.completed_count }))}
+                  data={data.feature_popularity.map((f) => ({
+                    label: TOOL_LABELS[f.tool_type] || f.tool_type,
+                    value: f.completed_count,
+                  }))}
                 />
               </View>
             )}
 
-            <Text style={styles.sectionTitle}>Counsellor Capacity & Load</Text>
-            {data.counsellor_load.length === 0 ? (
-              <Text style={styles.emptyText}>No approved counsellors yet.</Text>
+            {/* --- DASS-21 DISTRESS TREND CHART --- */}
+            <Text className="text-cyan-200 font-bold text-base mt-5 mb-2.5">
+              Campus Distress Trend (Weekly - DASS-21)
+            </Text>
+            {!data.distress_trend_by_week || data.distress_trend_by_week.length === 0 ? (
+              <Text className="text-slate-500 text-xs">Not enough assessment data yet.</Text>
             ) : (
-              data.counsellor_load.map((c) => (
-                <View key={c.counsellor_name} style={styles.counsellorCard}>
-                  <Text style={styles.counsellorName}>{c.counsellor_name}</Text>
-                  <View style={styles.metricsRow}>
-                    <Text style={styles.metric}>
-                      <Text style={styles.metricValue}>{c.total_slots}</Text> slots/week
-                    </Text>
-                    <Text style={styles.metric}>
-                      <Text style={styles.metricValue}>{c.total_appointments}</Text> total
-                    </Text>
-                  </View>
-                  <View style={styles.metricsRow}>
-                    <Text style={styles.metricSmall}>{c.upcoming} upcoming</Text>
-                    <Text style={styles.metricSmall}>{c.completed} completed</Text>
-                    <Text style={styles.metricSmall}>{c.cancelled} cancelled</Text>
-                  </View>
-                </View>
-              ))
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="bg-slate-800 rounded-2xl p-3 shadow-sm">
+                <MultiLineChart
+                  xLabels={data.distress_trend_by_week.map((w) => shortWeek(w.week))}
+                  series={[
+                    {
+                      label: "Depression",
+                      color: "#5dade2",
+                      points: data.distress_trend_by_week.map((w) => w.avg_depression ?? 0),
+                    },
+                    {
+                      label: "Anxiety",
+                      color: "#f0a830",
+                      points: data.distress_trend_by_week.map((w) => w.avg_anxiety ?? 0),
+                    },
+                    {
+                      label: "Stress",
+                      color: "#ef4444",
+                      points: data.distress_trend_by_week.map((w) => w.avg_stress ?? 0),
+                    },
+                  ]}
+                />
+              </ScrollView>
             )}
+
+            {/* --- COUNSELLOR WORKLOAD & LOAD METRICS --- */}
+            <Text className="text-cyan-200 font-bold text-base mt-5 mb-2.5">
+              Counsellor Workload & Activity
+            </Text>
+            {!data.counsellor_load || data.counsellor_load.length === 0 ? (
+              <Text className="text-slate-500 text-xs">No approved counsellors active.</Text>
+            ) : (
+              <View className="gap-3">
+                {data.counsellor_load.map((c, idx) => (
+                  <View
+                    key={idx}
+                    className="bg-slate-800 rounded-2xl p-4 shadow-sm border border-slate-700/50"
+                  >
+                    <View className="flex-row justify-between items-center mb-3">
+                      <Text className="text-slate-100 font-bold text-sm">
+                        {c.counsellor_name || "Counsellor"}
+                      </Text>
+                      <View className="bg-cyan-500/10 px-2.5 py-1 rounded-full border border-cyan-500/20">
+                        <Text className="text-cyan-300 text-[10px] font-semibold">
+                          {c.total_slots} Slots
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View className="flex-row justify-between pt-2 border-t border-slate-700/40">
+                      <View className="items-center flex-1">
+                        <Text className="text-slate-400 text-[10px] uppercase font-semibold">Total</Text>
+                        <Text className="text-slate-200 font-bold text-base mt-0.5">{c.total_appointments}</Text>
+                      </View>
+
+                      <View className="items-center flex-1 border-x border-slate-700/30">
+                        <Text className="text-slate-400 text-[10px] uppercase font-semibold">Upcoming</Text>
+                        <Text className="text-amber-400 font-bold text-base mt-0.5">{c.upcoming}</Text>
+                      </View>
+
+                      <View className="items-center flex-1 border-r border-slate-700/30">
+                        <Text className="text-slate-400 text-[10px] uppercase font-semibold">Completed</Text>
+                        <Text className="text-emerald-400 font-bold text-base mt-0.5">{c.completed}</Text>
+                      </View>
+
+                      <View className="items-center flex-1">
+                        <Text className="text-slate-400 text-[10px] uppercase font-semibold">Cancelled</Text>
+                        <Text className="text-rose-400 font-bold text-base mt-0.5">{c.cancelled}</Text>
+                      </View>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* --- DYNAMIC PRIVACY ENGAGEMENT --- */}
+            <Text className="text-cyan-200 font-bold text-base mt-5 mb-2.5">
+              Privacy Engagement
+            </Text>
+            <View className="flex-row gap-3">
+              <StatCard label="Anonymous students" value={data.anonymous_vs_named.anonymous} />
+              <StatCard label="Named students" value={data.anonymous_vs_named.named} />
+            </View>
           </>
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 16 },
-  subtitle: { color: "#4a5a6a", fontSize: 13, textAlign: "center", marginTop: 8, marginBottom: 16, lineHeight: 18 },
-  sectionTitle: { color: "#1b4965", fontWeight: "700", fontSize: 16, marginTop: 20, marginBottom: 10 },
-  errorText: { color: "#ef4444", fontSize: 14, textAlign: "center", marginTop: 24 },
-  emptyText: { color: "#8a96a3", fontSize: 13 },
-  chartCard: { backgroundColor: "#ffffff", borderRadius: 16, padding: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  statRow: { flexDirection: "row", gap: 12 },
-  counsellorCard: { backgroundColor: "#ffffff", borderRadius: 14, padding: 14, marginBottom: 10, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
-  counsellorName: { color: "#1b4965", fontWeight: "700", fontSize: 14 },
-  metricsRow: { flexDirection: "row", gap: 16, marginTop: 6 },
-  metric: { color: "#4a5a6a", fontSize: 12 },
-  metricValue: { color: "#1b4965", fontWeight: "700", fontSize: 13 },
-  metricSmall: { color: "#8a96a3", fontSize: 11 },
-});

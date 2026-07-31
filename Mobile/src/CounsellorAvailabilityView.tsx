@@ -1,23 +1,43 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Platform, ActivityIndicator } from "react-native";
-import { Calendar as CalendarIcon, Clock, Plus, Trash2 } from "lucide-react-native";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Alert,
+  Platform,
+  ActivityIndicator,
+  TextInput,
+} from "react-native";
+import { Calendar as CalendarIcon, Clock, Plus, Trash2, MapPin } from "lucide-react-native";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 
-// Import your custom architecture handlers
-import { 
-  fetchMyAvailabilitySlots, 
-  createAvailabilitySlot, 
-  deleteAvailabilitySlot, 
-  ApiAvailabilitySlot 
-} from "./api"; // <-- Make sure this path correctly points to your api.ts file
+// Import custom architecture handlers
+import {
+  fetchMyAvailabilitySlots,
+  createAvailabilitySlot,
+  deleteAvailabilitySlot,
+  ApiAvailabilitySlot,
+} from "./api";
+
+const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
 
 export default function CounselorAvailabilityView() {
   const [slots, setSlots] = useState<ApiAvailabilitySlot[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Picker States
+  // Picker & Location States
   const [date, setDate] = useState(new Date());
   const [time, setTime] = useState(new Date());
+  const [location, setLocation] = useState("");
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
 
@@ -55,9 +75,9 @@ export default function CounselorAvailabilityView() {
     return weekdays[d.getDay()];
   };
 
-  // Returns 0 for Monday through 6 for Sunday to align with your Django backend models
+  // Returns 0 for Monday through 6 for Sunday to align with Django backend models
   const getWeekdayIndex = (d: Date): number => {
-    const day = d.getDay(); 
+    const day = d.getDay();
     return day === 0 ? 6 : day - 1;
   };
 
@@ -71,7 +91,7 @@ export default function CounselorAvailabilityView() {
   const format24HourTime = (t: Date): string => {
     const hours = String(t.getHours()).padStart(2, "0");
     const minutes = String(t.getMinutes()).padStart(2, "0");
-    return `${hours}:${minutes}:00`; 
+    return `${hours}:${minutes}:00`;
   };
 
   const format12HourDisplay = (timeStr: string): string => {
@@ -81,6 +101,15 @@ export default function CounselorAvailabilityView() {
     const ampm = h >= 12 ? "PM" : "AM";
     const displayHour = h % 12 === 0 ? 12 : h % 12;
     return `${String(displayHour).padStart(2, "0")}:${minutes} ${ampm}`;
+  };
+
+  // Safe weekday resolver for slot records
+  const resolveSlotWeekday = (slot: ApiAvailabilitySlot): string => {
+    if (slot.weekday_display) return slot.weekday_display;
+    if (typeof slot.weekday === "number" && slot.weekday >= 0 && slot.weekday < 7) {
+      return WEEKDAYS[slot.weekday];
+    }
+    return "Scheduled Day";
   };
 
   // POST new slot layout configurations via central architecture
@@ -93,11 +122,17 @@ export default function CounselorAvailabilityView() {
       await createAvailabilitySlot({
         weekday: weekdayIndex,
         slot_time: backendTimeStr,
+        ...(location.trim() ? { location: location.trim() } : {}),
       });
-      
-      Alert.alert("Success", `Published availability for ${weekdayName} at ${format12HourDisplay(backendTimeStr)}`);
-      
-      // Instantly refresh the local UI list directly from database state
+
+      Alert.alert(
+        "Success",
+        `Published availability for ${weekdayName} at ${format12HourDisplay(backendTimeStr)}${
+          location.trim() ? ` (${location.trim()})` : ""
+        }`
+      );
+
+      setLocation(""); // Reset input field
       loadAvailabilitySlots();
     } catch (error: any) {
       console.error("Submit error details:", error);
@@ -109,8 +144,6 @@ export default function CounselorAvailabilityView() {
   const handleRemoveSlot = async (id: string) => {
     try {
       await deleteAvailabilitySlot(id);
-      
-      // Drop smoothly from current React state list
       setSlots((currentSlots) => currentSlots.filter((slot) => slot.id !== id));
     } catch (error: any) {
       console.error("Delete error details:", error);
@@ -119,22 +152,53 @@ export default function CounselorAvailabilityView() {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.sectionTitle}>Manage Your Schedule</Text>
-      <Text style={styles.subtitle}>Configure the dates and times you are available for student sessions.</Text>
+    <View className="flex-1 p-5 bg-slate-100 dark:bg-slate-900">
+      <Text className="text-xl font-bold text-sky-950 dark:text-sky-100 mb-1">
+        Manage Your Schedule
+      </Text>
+      <Text className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+        Configure the dates, times, and locations you are available for student sessions.
+      </Text>
 
-      {/* Picker Selection Panel */}
-      <View style={styles.pickerSection}>
-        <View style={styles.pickerRow}>
-          <TouchableOpacity style={styles.selectorButton} onPress={() => setShowDatePicker(true)}>
-            <CalendarIcon size={18} color="#17496E" />
-            <Text style={styles.selectorText}>{formatDatePickerLabel(date)} ({getWeekdayName(date)})</Text>
+      {/* Picker & Details Selection Panel */}
+      <View className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/60 mb-6 shadow-sm">
+        <View className="flex-row gap-3 mb-3">
+          <TouchableOpacity
+            style={{ flex: 1 }}
+            className="flex-row items-center gap-2 bg-slate-100 dark:bg-slate-700/50 py-3 px-3.5 rounded-xl border border-slate-200 dark:border-slate-600"
+            onPress={() => setShowDatePicker(true)}
+            activeOpacity={0.7}
+          >
+            <CalendarIcon size={18} color="#0284c7" />
+            <Text className="text-xs text-slate-700 dark:text-slate-200 font-medium shrink" numberOfLines={1}>
+              {formatDatePickerLabel(date)} ({getWeekdayName(date).slice(0, 3)})
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.selectorButton} onPress={() => setShowTimePicker(true)}>
-            <Clock size={18} color="#5dade2" />
-            <Text style={styles.selectorText}>{format12HourDisplay(format24HourTime(time))}</Text>
+          <TouchableOpacity
+            style={{ flex: 1 }}
+            className="flex-row items-center gap-2 bg-slate-100 dark:bg-slate-700/50 py-3 px-3.5 rounded-xl border border-slate-200 dark:border-slate-600"
+            onPress={() => setShowTimePicker(true)}
+            activeOpacity={0.7}
+          >
+            <Clock size={18} color="#38bdf8" />
+            <Text className="text-xs text-slate-700 dark:text-slate-200 font-medium shrink" numberOfLines={1}>
+              {format12HourDisplay(format24HourTime(time))}
+            </Text>
           </TouchableOpacity>
+        </View>
+
+        {/* Location Input Field */}
+        <View className="flex-row items-center gap-2 bg-slate-100 dark:bg-slate-700/50 py-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-600 mb-4">
+          <MapPin size={18} color="#10b981" />
+          <TextInput
+            value={location}
+            onChangeText={setLocation}
+            placeholder="Office Location (e.g. Student Center Room 102)"
+            placeholderTextColor="#94a3b8"
+            style={{ paddingVertical: 0 }}
+            className="flex-1 text-xs text-slate-800 dark:text-slate-100 font-medium"
+          />
         </View>
 
         {showDatePicker && (
@@ -157,36 +221,69 @@ export default function CounselorAvailabilityView() {
           />
         )}
 
-        <TouchableOpacity style={styles.addButton} onPress={handleAddSlot} activeOpacity={0.8}>
+        <TouchableOpacity
+          className="flex-row bg-sky-500 dark:bg-sky-600 py-3 rounded-xl justify-center items-center gap-2 active:bg-sky-600 dark:active:bg-sky-700"
+          onPress={handleAddSlot}
+          activeOpacity={0.8}
+        >
           <Plus size={20} color="#FFFFFF" />
-          <Text style={styles.addButtonText}>Publish This Slot</Text>
+          <Text className="text-white font-semibold text-base">Publish This Slot</Text>
         </TouchableOpacity>
       </View>
 
       {/* Active Availability Feed */}
-      <Text style={styles.feedTitle}>Your Active Windows</Text>
-      
+      <Text className="text-base font-semibold text-sky-950 dark:text-sky-100 mb-3">
+        Your Active Windows
+      </Text>
+
       {loading ? (
-        <ActivityIndicator size="large" color="#5dade2" style={{ marginTop: 25 }} />
+        <ActivityIndicator size="large" color="#38bdf8" className="mt-6" />
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 24 }}
+        >
           {slots.length === 0 ? (
-            <Text style={styles.emptyText}>No availability slots found in database.</Text>
+            <Text className="text-center text-slate-400 dark:text-slate-500 mt-6 text-sm">
+              No availability slots found in database.
+            </Text>
           ) : (
             slots.map((slot) => (
-              <View key={slot.id} style={styles.slotCard}>
-                <View style={styles.slotInfo}>
-                  <View style={styles.metaRow}>
-                    <CalendarIcon size={16} color="#17496E" style={{ marginRight: 8 }} />
-                    <Text style={styles.slotText}>{slot.weekday_display || getWeekdayName(date)}</Text>
+              <View
+                key={slot.id}
+                className="bg-white dark:bg-slate-800 rounded-xl p-4 flex-row justify-between items-center mb-3 border border-slate-200 dark:border-slate-700/60 shadow-sm"
+              >
+                <View className="gap-1.5 flex-1 pr-3">
+                  <View className="flex-row items-center">
+                    <CalendarIcon size={16} color="#0284c7" />
+                    <Text className="text-sm text-slate-800 dark:text-slate-200 font-medium ml-2">
+                      {resolveSlotWeekday(slot)}
+                    </Text>
                   </View>
-                  <View style={styles.metaRow}>
-                    <Clock size={16} color="#5dade2" style={{ marginRight: 8 }} />
-                    <Text style={styles.slotText}>{format12HourDisplay(slot.slot_time)}</Text>
+
+                  <View className="flex-row items-center">
+                    <Clock size={16} color="#38bdf8" />
+                    <Text className="text-sm text-slate-800 dark:text-slate-200 font-medium ml-2">
+                      {format12HourDisplay(slot.slot_time)}
+                    </Text>
                   </View>
+
+                  {slot?.location ? (
+                    <View className="flex-row items-center">
+                      <MapPin size={16} color="#10b981" />
+                      <Text className="text-xs text-slate-600 dark:text-slate-400 font-medium ml-2" numberOfLines={1}>
+                        {slot.location}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-                <TouchableOpacity onPress={() => handleRemoveSlot(slot.id)} style={styles.deleteButton}>
-                  <Trash2 size={18} color="#E74C3C" />
+
+                <TouchableOpacity
+                  onPress={() => handleRemoveSlot(slot.id)}
+                  className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40"
+                  activeOpacity={0.7}
+                >
+                  <Trash2 size={18} color="#ef4444" />
                 </TouchableOpacity>
               </View>
             ))
@@ -196,59 +293,3 @@ export default function CounselorAvailabilityView() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20 },
-  sectionTitle: { fontSize: 20, fontWeight: "700", color: "#17496E", marginBottom: 4 },
-  subtitle: { fontSize: 13, color: "#7F8C8D", marginBottom: 20 },
-  pickerSection: {
-    backgroundColor: "#FFFFFF",
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E3E9ED",
-    marginBottom: 24,
-  },
-  pickerRow: { flexDirection: "row", gap: 12, marginBottom: 16 },
-  selectorButton: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#F2F4F7",
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#E3E9ED",
-  },
-  selectorText: { fontSize: 12, color: "#2C3E50", fontWeight: "500" },
-  addButton: {
-    flexDirection: "row",
-    backgroundColor: "#5dade2",
-    paddingVertical: 12,
-    borderRadius: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 8,
-  },
-  addButtonText: { color: "#FFFFFF", fontWeight: "600", fontSize: 15 },
-  feedTitle: { fontSize: 16, fontWeight: "600", color: "#17496E", marginBottom: 12 },
-  scrollContent: { paddingBottom: 24 },
-  slotCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#E3E9ED",
-  },
-  slotInfo: { gap: 6 },
-  metaRow: { flexDirection: "row", alignItems: "center" },
-  slotText: { fontSize: 14, color: "#2C3E50", fontWeight: "500" },
-  deleteButton: { padding: 8 },
-  emptyText: { textAlign: "center", color: "#95A5A6", marginTop: 24, fontSize: 14 },
-});

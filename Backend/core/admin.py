@@ -1,7 +1,6 @@
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.utils import timezone
-from .models import CalmingTrack
 
 from .models import (
     Appointment,
@@ -10,25 +9,59 @@ from .models import (
     AssessmentSubmission,
     AssessmentTemplate,
     AvailabilitySlot,
+    CalmingTrack,
     ChatRoom,
     Counsellor,
+    JournalEntry,
     Message,
     MoodEntry,
     ResourceView,
     User,
     WellnessContent,
+    WellnessResource,
     WellnessToolEngagement,
-    WellnessResource, 
-    CalmingTrack,
 )
 
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ("username", "full_name", "email", "role", "is_anonymous_mode", "is_staff")
-    list_filter = BaseUserAdmin.list_filter + ("role",)
+    # Controls which columns appear in the admin list view
+    list_display = (
+        "username",
+        "full_name",
+        "email",
+        "role",
+        "is_online",
+        "last_seen",
+        "is_anonymous_mode",
+        "is_staff",
+    )
+
+    # Adds filters on the right sidebar
+    list_filter = BaseUserAdmin.list_filter + (
+        "role",
+        "is_online",
+    )
+
+    # Enables search functionality
+    search_fields = ("username", "full_name", "email", "university_id")
+    ordering = ("email",)
+
+    # Extends fieldsets for the detail edit page inside Django Admin
     fieldsets = BaseUserAdmin.fieldsets + (
-        ("Wellness app fields", {"fields": ("full_name", "role", "is_anonymous_mode", "university_id")}),
+        (
+            "Wellness App Information",
+            {
+                "fields": (
+                    "full_name",
+                    "role",
+                    "university_id",
+                    "is_anonymous_mode",
+                    "is_online",
+                    "last_seen",
+                )
+            },
+        ),
     )
 
 
@@ -51,14 +84,18 @@ class CounsellorAdmin(admin.ModelAdmin):
     @admin.action(description="Approve selected counsellors")
     def approve_selected(self, request, queryset):
         updated = queryset.update(
-            approval_status=Counsellor.ApprovalStatus.APPROVED, approved_at=timezone.now(), approved_by=request.user
+            approval_status=Counsellor.ApprovalStatus.APPROVED,
+            approved_at=timezone.now(),
+            approved_by=request.user,
         )
         self.message_user(request, f"Approved {updated} counsellor(s).")
 
     @admin.action(description="Reject selected counsellors")
     def reject_selected(self, request, queryset):
         updated = queryset.update(
-            approval_status=Counsellor.ApprovalStatus.REJECTED, approved_at=timezone.now(), approved_by=request.user
+            approval_status=Counsellor.ApprovalStatus.REJECTED,
+            approved_at=timezone.now(),
+            approved_by=request.user,
         )
         self.message_user(request, f"Rejected {updated} counsellor(s).")
 
@@ -71,9 +108,12 @@ class AvailabilitySlotAdmin(admin.ModelAdmin):
 
 @admin.register(Appointment)
 class AppointmentAdmin(admin.ModelAdmin):
-    list_display = ("user", "counsellor", "appointment_date", "status")
-    list_filter = ("status",)
-    search_fields = ("user__username", "counsellor__user__username")
+    # Specify the columns to show in the list table
+    list_display = ('id', 'student', 'counsellor', 'appointment_date', 'status')
+    
+    # Optional: Add quick filtering and search
+    list_filter = ('status', 'appointment_date')
+    search_fields = ('student__full_name', 'student__email', 'counsellor__username')
 
 
 class MessageInline(admin.TabularInline):
@@ -108,10 +148,6 @@ class AssessmentQuestionInline(admin.TabularInline):
 
 @admin.register(AssessmentTemplate)
 class AssessmentTemplateAdmin(admin.ModelAdmin):
-    """Add the actual licensed question wording here, per question, once
-    you've secured the right to use PSS-10/DASS-21 -- the `text` field on
-    each question below is intentionally blank by default."""
-
     list_display = ("name", "key", "response_scale_max")
     inlines = [AssessmentQuestionInline]
 
@@ -124,11 +160,16 @@ class AssessmentAnswerInline(admin.TabularInline):
 
 @admin.register(AssessmentSubmission)
 class AssessmentSubmissionAdmin(admin.ModelAdmin):
-    """Browsable assessment history across every student --
-    /admin/core/assessmentsubmission/. Severity/subscale columns make
-    it easy to spot high-distress submissions at a glance."""
-
-    list_display = ("user", "template", "severity_label", "total_score", "depression_score", "anxiety_score", "stress_score", "completed_at")
+    list_display = (
+        "user",
+        "template",
+        "severity_label",
+        "total_score",
+        "depression_score",
+        "anxiety_score",
+        "stress_score",
+        "completed_at",
+    )
     list_filter = ("template", "severity_label")
     search_fields = ("user__username", "user__full_name")
     date_hierarchy = "completed_at"
@@ -149,35 +190,40 @@ class ResourceViewAdmin(admin.ModelAdmin):
 
 @admin.register(MoodEntry)
 class MoodEntryAdmin(admin.ModelAdmin):
-    """Browsable mood log across every student -- /admin/core/moodentry/."""
-
     list_display = ("user", "mood_index", "entry_date", "created_at")
     list_filter = ("mood_index", "entry_date")
     search_fields = ("user__username", "user__full_name")
     date_hierarchy = "entry_date"
 
+
 @admin.register(WellnessResource)
 class WellnessResourceAdmin(admin.ModelAdmin):
-    list_display = ('title', 'author', 'estimated_read_time', 'created_at')
-    search_fields = ('title', 'content', 'author')
-    prepopulated_fields = {'slug': ('title',)}
+    list_display = ("title", "author", "estimated_read_time", "created_at")
+    search_fields = ("title", "content", "author")
+    prepopulated_fields = {"slug": ("title",)}
+
 
 @admin.register(CalmingTrack)
 class CalmingTrackAdmin(admin.ModelAdmin):
-    list_display = ('title', 'artist', 'has_audio_file', 'created_at')
+    list_display = ("title", "artist", "has_audio_file", "created_at")
 
     def has_audio_file(self, obj):
         return bool(obj.audio_file)
+
     has_audio_file.boolean = True
     has_audio_file.short_description = "Uploaded?"
 
     def save_model(self, request, obj, form, change):
-        # 1. Simply save the model to store your manually uploaded file
         super().save_model(request, obj, form, change)
-
-        # 2. Show a nice browser banner confirming the successful upload
         if obj.audio_file:
             messages.success(
-                request, 
-                f'Successfully uploaded and saved audio for "{obj.title}"!'
+                request, f'Successfully uploaded and saved audio for "{obj.title}"!'
             )
+
+
+@admin.register(JournalEntry)
+class JournalEntryAdmin(admin.ModelAdmin):
+    list_display = ("user", "title", "mood", "created_at", "updated_at")
+    list_filter = ("mood", "created_at")
+    search_fields = ("user__username", "user__full_name", "title", "content")
+    date_hierarchy = "created_at"

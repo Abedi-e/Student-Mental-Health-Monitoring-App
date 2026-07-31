@@ -1,8 +1,10 @@
-import React from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, StyleSheet } from "react-native";
+import React, { useState, useEffect } from "react";
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import AppHeader from "./AppHeader";
-import { Page, UserProfile, DEFAULT_STATS } from "./types";
+import { Page, UserProfile } from "./types";
+import { getUserSummaryStats } from "./api";
 
 interface ProfileScreenProps {
   user: UserProfile;
@@ -19,77 +21,226 @@ const NAV_ROWS: { label: string; emoji: string; page: Page }[] = [
   { label: "Help & Support", emoji: "❓", page: "help" },
 ];
 
-export default function ProfileScreen({ user, onOpenMenu, onNavigate, onLogout, onBack }: ProfileScreenProps) {
-  const stats = user.stats || DEFAULT_STATS;
+export default function ProfileScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onLogout,
+  onBack,
+}: ProfileScreenProps) {
+  const [stats, setStats] = useState({
+    assessments: 0,
+    breathingSessions: 0,
+    musicSessions: 0,
+  });
+  const [loadingStats, setLoadingStats] = useState(true);
+
+  // Safe fallback name in case user.name is missing or undefined
+  const displayName = user?.name || "Friend";
+
+  const isStudent =
+    user?.role === "student" ||
+    (!user?.role && !user?.isAnonymous) ||
+    user?.role === "Student";
+
+  // Re-fetch backend metrics whenever the component mounts or student state updates
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadUserStats() {
+      if (!isStudent) {
+        setLoadingStats(false);
+        return;
+      }
+
+      try {
+        setLoadingStats(true);
+        const data = await getUserSummaryStats();
+
+        if (isMounted && data) {
+          setStats({
+            assessments: data.assessments ?? (data as any).assessment_count ?? 0,
+            breathingSessions: data.breathingSessions ?? (data as any).breathing_sessions ?? 0,
+            musicSessions: data.musicSessions ?? (data as any).music_sessions ?? 0,
+          });
+        }
+      } catch (error) {
+        console.warn("Failed to load user activity stats from backend:", error);
+      } finally {
+        if (isMounted) {
+          setLoadingStats(false);
+        }
+      }
+    }
+
+    loadUserStats();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isStudent]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {}} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+    <SafeAreaView
+      className="flex-1 bg-slate-100 dark:bg-slate-900"
+      edges={["top", "bottom"]}
+    >
+      <AppHeader
+        userName={displayName}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => {}}
+      />
+
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Back Button */}
+        <TouchableOpacity
+          onPress={onBack}
+          activeOpacity={0.7}
+          className="mt-2 mb-1 self-start py-1"
+        >
+          <Text className="text-slate-600 dark:text-sky-300 font-medium text-sm">
+            ← Back
+          </Text>
         </TouchableOpacity>
 
-        <LinearGradient colors={["#d6eaf8", "#d5f5e3"]} style={styles.gradientCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>
+        {/* Hero Avatar Card */}
+        <LinearGradient
+          colors={["#d6eaf8", "#d5f5e3"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          className="w-32 h-32 rounded-3xl items-center justify-center self-center mt-2 shadow-sm dark:opacity-90"
+        >
+          <View className="w-20 h-20 rounded-full bg-sky-500 items-center justify-center shadow-md">
+            <Text className="text-white font-bold text-3xl">
+              {displayName.charAt(0).toUpperCase()}
+            </Text>
           </View>
         </LinearGradient>
 
-        <Text style={styles.name}>{user.name}</Text>
-        <Text style={styles.role}>{user.role || (user.isAnonymous ? "Guest" : "Student")}</Text>
-        <Text style={styles.statusLine}>
-          <Text style={styles.statusLabel}>Status: </Text>
-          <Text style={styles.statusActive}>Active</Text>
+        {/* User Identity Details */}
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center mt-4">
+          {displayName}
         </Text>
-        <Text style={styles.statusLine}>
-          <Text style={styles.statusLabel}>Anonymous mode: </Text>
-          <Text style={styles.statusValue}>{user.isAnonymous ? "On" : "Off"}</Text>
+        <Text className="text-slate-600 dark:text-slate-300 text-base text-center mt-1 font-medium capitalize">
+          {user?.role || (user?.isAnonymous ? "Guest" : "Student")}
         </Text>
 
-        <Text style={styles.sectionTitle}>Activity Summary</Text>
-        <View style={styles.statsCard}>
-          <Text style={styles.statLine}>Assessments: {stats.assessments}</Text>
-          <Text style={styles.statLine}>Breathing sessions: {stats.breathingSessions}</Text>
-          <Text style={styles.statLine}>Music sessions: {stats.musicSessions}</Text>
+        {/* Badges / Status Bar */}
+        <View className="flex-row items-center justify-center gap-4 mt-3 mb-4">
+          <View className="flex-row items-center bg-white dark:bg-slate-800 px-3 py-1.5 rounded-full border border-slate-200/60 dark:border-slate-700/60">
+            <Text className="text-slate-500 dark:text-slate-400 text-xs mr-1">
+              Status:
+            </Text>
+            <Text className="text-emerald-500 font-semibold text-xs">
+              Active
+            </Text>
+          </View>
+
+          <View className="flex-row items-center bg-white dark:bg-slate-800 px-3 py-1.5 rounded-full border border-slate-200/60 dark:border-slate-700/60">
+            <Text className="text-slate-500 dark:text-slate-400 text-xs mr-1">
+              Anonymous:
+            </Text>
+            <Text className="text-sky-950 dark:text-sky-100 font-semibold text-xs">
+              {user?.isAnonymous ? "On" : "Off"}
+            </Text>
+          </View>
         </View>
 
-        {NAV_ROWS.map((row) => (
-          <TouchableOpacity key={row.page} onPress={() => onNavigate(row.page)} activeOpacity={0.7} style={styles.navRow}>
-            <Text style={styles.navEmoji}>{row.emoji}</Text>
-            <Text style={styles.navLabel}>{row.label}</Text>
-          </TouchableOpacity>
-        ))}
+        {/* Dynamic Activity Summary Section — ONLY visible for students */}
+        {isStudent && (
+          <View>
+            <Text className="text-sky-950 dark:text-sky-100 font-semibold text-lg text-center mt-2 mb-3">
+              Activity Summary
+            </Text>
 
-        <TouchableOpacity onPress={onLogout} activeOpacity={0.7} style={styles.logoutButton}>
-          <Text style={styles.logoutText}>Logout</Text>
+            <View className="flex-row justify-between gap-3 mb-6">
+              <View className="flex-1 bg-white dark:bg-slate-800 rounded-2xl p-3.5 items-center border border-slate-200/60 dark:border-slate-700/60 shadow-sm min-h-[76px] justify-center">
+                {loadingStats ? (
+                  <ActivityIndicator size="small" color="#0284c7" />
+                ) : (
+                  <>
+                    <Text className="text-sky-950 dark:text-sky-100 font-bold text-xl">
+                      {stats.assessments}
+                    </Text>
+                    <Text className="text-slate-500 dark:text-slate-400 text-xs text-center mt-1">
+                      Assessments
+                    </Text>
+                  </>
+                )}
+              </View>
+
+              <View className="flex-1 bg-white dark:bg-slate-800 rounded-2xl p-3.5 items-center border border-slate-200/60 dark:border-slate-700/60 shadow-sm min-h-[76px] justify-center">
+                {loadingStats ? (
+                  <ActivityIndicator size="small" color="#0284c7" />
+                ) : (
+                  <>
+                    <Text className="text-sky-950 dark:text-sky-100 font-bold text-xl">
+                      {stats.breathingSessions}
+                    </Text>
+                    <Text className="text-slate-500 dark:text-slate-400 text-xs text-center mt-1">
+                      Breathing
+                    </Text>
+                  </>
+                )}
+              </View>
+
+              <View className="flex-1 bg-white dark:bg-slate-800 rounded-2xl p-3.5 items-center border border-slate-200/60 dark:border-slate-700/60 shadow-sm min-h-[76px] justify-center">
+                {loadingStats ? (
+                  <ActivityIndicator size="small" color="#0284c7" />
+                ) : (
+                  <>
+                    <Text className="text-sky-950 dark:text-sky-100 font-bold text-xl">
+                      {stats.musicSessions}
+                    </Text>
+                    <Text className="text-slate-500 dark:text-slate-400 text-xs text-center mt-1">
+                      Music
+                    </Text>
+                  </>
+                )}
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* Navigation List Group */}
+        <View className="bg-white dark:bg-slate-800 rounded-2xl p-2 mb-6 border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+          {NAV_ROWS.map((row, index) => (
+            <TouchableOpacity
+              key={row.page}
+              onPress={() => onNavigate(row.page)}
+              activeOpacity={0.7}
+              className={`flex-row items-center px-4 py-3.5 ${
+                index !== NAV_ROWS.length - 1
+                  ? "border-b border-slate-100 dark:border-slate-700/50"
+                  : ""
+              }`}
+            >
+              <Text className="text-lg mr-3">{row.emoji}</Text>
+              <Text className="text-sky-950 dark:text-sky-100 font-medium text-base flex-1">
+                {row.label}
+              </Text>
+              <Text className="text-slate-400 dark:text-slate-500 text-lg">
+                ›
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Destructive Logout Action */}
+        <TouchableOpacity
+          onPress={onLogout}
+          activeOpacity={0.7}
+          className="items-center justify-center bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/40 rounded-2xl py-3.5"
+        >
+          <Text className="text-red-500 dark:text-red-400 font-semibold text-base">
+            Logout
+          </Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginTop: 8, marginBottom: 4, alignSelf: "flex-start" },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  gradientCard: { width: 128, height: 128, borderRadius: 28, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: 8 },
-  avatar: { width: 80, height: 80, borderRadius: 40, backgroundColor: "#5dade2", alignItems: "center", justifyContent: "center" },
-  avatarText: { color: "#ffffff", fontWeight: "700", fontSize: 30 },
-  name: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 16 },
-  role: { color: "#4a5a6a", fontSize: 16, textAlign: "center", marginTop: 4 },
-  statusLine: { fontSize: 16, textAlign: "center", marginTop: 8 },
-  statusLabel: { color: "#4a5a6a" },
-  statusActive: { color: "#22c55e", fontWeight: "600" },
-  statusValue: { color: "#1b4965", fontWeight: "600" },
-  sectionTitle: { color: "#1b4965", fontWeight: "600", fontSize: 20, textAlign: "center", marginTop: 24, marginBottom: 12 },
-  statsCard: { backgroundColor: "#ffffff", borderRadius: 24, paddingHorizontal: 24, paddingVertical: 20, alignItems: "center", marginBottom: 24, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  statLine: { color: "#1b4965", fontSize: 16, marginBottom: 4 },
-  navRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12 },
-  navEmoji: { fontSize: 16 },
-  navLabel: { color: "#1b4965", fontWeight: "500", fontSize: 16 },
-  logoutButton: { alignItems: "center", paddingVertical: 16, marginTop: 8 },
-  logoutText: { color: "#ef4444", fontWeight: "600", fontSize: 16 },
-});

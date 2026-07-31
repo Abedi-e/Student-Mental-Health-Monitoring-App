@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity } from "react-native";
 import { Menu as MenuIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -15,68 +15,33 @@ export default function AppHeader({ userName, onMenuPress, onAvatarPress }: AppH
   const insets = useSafeAreaInsets();
 
   return (
-    // We dynamically apply the hardware notch padding right here 
-    <View style={[styles.row, { paddingTop: Math.max(insets.top, 12) }]}>
-      <TouchableOpacity onPress={onMenuPress} activeOpacity={0.7} style={styles.iconButton}>
-        <Menu size={24} color="#1b4965" />
+    <View 
+      className="flex-row items-center gap-3 px-5 pb-1 bg-transparent z-50"
+      style={{ paddingTop: Math.min(insets.top, 6) }}
+    >
+      <TouchableOpacity 
+        onPress={onMenuPress} 
+        activeOpacity={0.7} 
+        className="p-2"
+      >
+        <Menu size={24} className="text-cyan-900 dark:text-cyan-100" />
       </TouchableOpacity>
       
-      <View style={styles.greetingBox}>
-        <Text style={styles.greetingText}>Hi, {userName}</Text>
+      <View className="flex-1 bg-white/70 dark:bg-slate-800/80 rounded-xl px-4 py-2 border border-sky-300/20 dark:border-slate-700/50">
+        <Text className="text-cyan-900 dark:text-cyan-100 font-medium text-base">
+          Hi, {userName}
+        </Text>
       </View>
       
-      <TouchableOpacity onPress={onAvatarPress} activeOpacity={0.8} style={styles.avatar}>
-        <Text style={styles.avatarText}>
+      <TouchableOpacity 
+        onPress={onAvatarPress} 
+        activeOpacity={0.8} 
+        className="w-10 h-10 rounded-full bg-sky-400 dark:bg-sky-600 items-center justify-center shadow-sm"
+      >
+        <Text className="text-white font-semibold text-base">
           {userName ? userName.charAt(0).toUpperCase() : "U"}
         </Text>
       </TouchableOpacity>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    backgroundColor: "transparent", // Ensures touches register cleanly 
-    zIndex: 99,                     // Guarantees it floats over background content
-  },
-  iconButton: {
-    padding: 8, // Increased touch target zone for better UX
-  },
-  greetingBox: {
-    flex: 1,
-    backgroundColor: "rgba(255,255,255,0.7)",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: "rgba(93,173,226,0.15)",
-  },
-  greetingText: {
-    color: "#1b4965",
-    fontWeight: "500",
-    fontSize: 16,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#5dade2",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2, // Added for native Android physical shadow layer
-  },
-  avatarText: {
-    color: "#ffffff",
-    fontWeight: "600",
-    fontSize: 16,
-  },
-});

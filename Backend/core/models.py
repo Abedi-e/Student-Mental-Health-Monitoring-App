@@ -23,6 +23,10 @@ class User(AbstractUser):
     is_anonymous_mode = models.BooleanField(default=False)
     university_id = models.CharField(max_length=50, blank=True, null=True)
 
+    # 🟢 ADD THESE TWO FIELDS HERE:
+    is_online = models.BooleanField(default=False)
+    last_seen = models.DateTimeField(null=True, blank=True)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]
 
@@ -99,34 +103,33 @@ class AvailabilitySlot(models.Model):
 
 
 class Appointment(models.Model):
-    STATUS_CHOICES = [
-        ('upcoming', 'Upcoming'),
-        ('completed', 'Completed'),
-        ('cancelled', 'Cancelled'),
-    ]
-
-    # Links the appointment to the student/user and the counsellor
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='appointments')
-    counsellor = models.ForeignKey('Counsellor', on_delete=models.CASCADE, related_name='appointments')
-    
-    # Stores the combined date and time (e.g., 2026-07-20T10:30:00Z)
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='student_appointments'
+    )
+    # MUST point to Counsellor, matching your PostgreSQL table core_counsellor
+    counsellor = models.ForeignKey(
+        'Counsellor',
+        on_delete=models.CASCADE,
+        related_name='appointments'
+    )
     appointment_date = models.DateTimeField()
-    
     notes = models.TextField(blank=True, null=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='upcoming')
+    status = models.CharField(max_length=20, default='upcoming')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-appointment_date']
-
-    def __str__(self):
-        return f"{self.user} with {self.counsellor} on {self.appointment_date}"
-
+    location = models.CharField(max_length=255, blank=True, null=True)
 
 class ChatRoom(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+class ChatRoom(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
     counsellor = models.ForeignKey(Counsellor, on_delete=models.CASCADE, related_name="chat_rooms")
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="chat_rooms")
 
@@ -326,3 +329,24 @@ class CalmingTrack(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.artist}"
+
+
+class JournalEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="journal_entries"
+    )
+    title = models.CharField(max_length=255)
+    content = models.TextField()
+    mood = models.CharField(max_length=50, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        db_table = "journal_entries"
+
+    def __str__(self):
+        return f"{self.user} - {self.title} ({self.created_at.strftime('%Y-%m-%d')})"

@@ -22,6 +22,7 @@ export type Page =
   | "calmingMusic"
   | "wellnessResources"
   | "aboutApp"
+  | "journal"
   // Counsellor-facing (role=counsellor)
   | "counsellorDashboard"
   | "counsellorStudentList"
@@ -38,19 +39,11 @@ export interface UserStats {
   musicSessions: number;
 }
 
-// Matches your existing App.tsx userProfile shape, extended with optional
-// fields the new screens use (role, stats). Existing code that only sets
-// { name, isAnonymous } keeps working unchanged.
 export interface UserProfile {
   name: string;
   isAnonymous: boolean;
   role?: string;
-  // The real backend User id, once logged in via a real account (not set
-  // for anonymous sessions, since those have no backend account at all).
-  // Needed to tell "my" chat messages apart from the counsellor's.
   id?: string;
-  // null for students/admins. "pending"/"approved"/"rejected" for
-  // counsellors -- drives the pending-approval gate on CounsellorDashboardScreen.
   counsellorApprovalStatus?: string | null;
   stats?: UserStats;
 }
@@ -68,14 +61,40 @@ export const DEFAULT_USER: UserProfile = {
   stats: DEFAULT_STATS,
 };
 
-// --- Counsellor + Appointment types (local/mock data for now; see note in
-// App.tsx about wiring these to a real backend later) ---
+// --- Backend API Types ---
+
+export interface AvailabilitySlot {
+  weekday: number; // 0=Mon ... 6=Sun
+  weekday_display: string;
+  slot_time: string; // e.g. "09:00:00"
+}
+
+export interface ApiCounsellor {
+  id: string;
+  name: string;
+  specialization?: string;
+  location?: string; // e.g., "Student Center Room 102" or "Wellness Building B"
+  availability_slots?: AvailabilitySlot[];
+}
+
+export interface ApiAppointment {
+  id: string;
+  counsellor: string;
+  counsellor_name: string;
+  location?: string;
+  appointment_date: string; // ISO datetime e.g. "2026-08-03T06:30:00Z"
+  notes?: string;
+  status: "upcoming" | "completed" | "cancelled";
+}
+
+// --- Local / Mock Counsellor Types ---
 
 export interface Counsellor {
   id: string;
   name: string;
   initials: string;
   specialty: string;
+  location?: string;
   online: boolean;
   availableDays: string[]; // e.g. ["Mon", "Wed", "Fri"]
   availableTimes: string[]; // e.g. ["9:00 AM", "11:00 AM"]
@@ -84,27 +103,30 @@ export interface Counsellor {
 export const COUNSELLORS: Counsellor[] = [
   {
     id: "dr-sarah",
-    name: "Dr. Sarah",
-    initials: "DS",
+    name: "Dr. Sarah Wanjiru",
+    initials: "SW",
     specialty: "Anxiety & Stress",
+    location: "Student Center, Office 102",
     online: true,
     availableDays: ["Mon", "Tue", "Wed", "Thu", "Fri"],
     availableTimes: ["9:00 AM", "11:00 AM", "1:00 PM", "3:00 PM"],
   },
   {
     id: "dr-james",
-    name: "Dr. James",
-    initials: "DJ",
+    name: "Dr. James Omondi",
+    initials: "JO",
     specialty: "Academic Burnout",
+    location: "Health Complex, Room 204",
     online: false,
     availableDays: ["Mon", "Wed", "Fri"],
     availableTimes: ["10:00 AM", "2:00 PM", "4:00 PM"],
   },
   {
     id: "dr-amina",
-    name: "Dr. Amina",
-    initials: "DA",
+    name: "Dr. Amina Hassan",
+    initials: "AH",
     specialty: "Sleep & Relaxation",
+    location: "Counseling Dept, Office 3",
     online: true,
     availableDays: ["Tue", "Thu"],
     availableTimes: ["9:00 AM", "12:00 PM", "5:00 PM"],
@@ -114,6 +136,8 @@ export const COUNSELLORS: Counsellor[] = [
 export interface Appointment {
   id: string;
   counsellorId: string;
+  counsellorName?: string;
+  location?: string;
   dateISO: string; // e.g. "2026-06-24"
   dateLabel: string; // e.g. "Wed, 24 Jun"
   time: string; // e.g. "11:00 AM"
@@ -124,4 +148,36 @@ export interface Appointment {
 export interface MoodEntry {
   moodIndex: number; // 0-4, matches MOODS array on Dashboard
   timestampISO: string;
+}
+
+export interface MoodTrendPoint {
+  week: string;
+  avg_mood: number;
+}
+
+export interface ApiAdminDashboard {
+  distress_trend_by_week: Array<{
+    week: string;
+    avg_depression: number;
+    avg_anxiety: number;
+    avg_stress: number;
+  }>;
+  perceived_stress_trend_by_week: Array<{
+    week: string;
+    avg_perceived_stress: number;
+  }>;
+  mood_trend_by_week: MoodTrendPoint[];
+  anonymous_vs_named: {
+    anonymous: number;
+    named: number;
+  };
+  feature_popularity: Array<{ tool_type: string; completed_count: number }>;
+  counsellor_load: Array<{
+    counsellor_name: string;
+    total_slots: number;
+    total_appointments: number;
+    upcoming: number;
+    completed: number;
+    cancelled: number;
+  }>;
 }

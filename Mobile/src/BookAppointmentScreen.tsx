@@ -1,7 +1,19 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, TextInput, Alert, StyleSheet, ActivityIndicator } from "react-native";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  TextInput,
+  Alert,
+  ActivityIndicator,
+  Modal,
+  FlatList,
+  useColorScheme,
+} from "react-native";
 import AppHeader from "./AppHeader";
-import { Calendar } from 'react-native-calendars';
+import { Calendar } from "react-native-calendars";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Page, UserProfile } from "./types";
 import {
   ApiAppointment,
@@ -11,6 +23,11 @@ import {
   fetchCounsellors,
   updateAppointment,
 } from "./api";
+import {
+  scheduleAppointmentReminder,
+  cancelAppointmentReminder,
+} from "./notificationService";
+import { MapPin } from "lucide-react-native";
 
 interface BookAppointmentScreenProps {
   user: UserProfile;
@@ -41,31 +58,58 @@ function formatDateLabel(dateISO: string): string {
   const [y, m, d] = dateISO.split("-").map(Number);
   const date = new Date(y, m - 1, d);
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
-  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.getMonth()];
+  const month = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ][date.getMonth()];
   return `${weekday}, ${date.getDate()} ${month}`;
 }
 
-export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, onBack }: BookAppointmentScreenProps) {
+export default function BookAppointmentScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+}: BookAppointmentScreenProps) {
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === "dark";
+
   const [counsellors, setCounsellors] = useState<ApiCounsellor[]>([]);
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Modal State for Counsellor Selection
+  const [isPickerVisible, setIsPickerVisible] = useState(false);
+
   const [reschedulingId, setReschedulingId] = useState<string | null>(null);
   const [selectedCounsellorId, setSelectedCounsellorId] = useState<string | null>(null);
   const [selectedDateISO, setSelectedDateISO] = useState<string | null>(null);
-  const [selectedTime, setSelectedTime] = useState<string | null>(null); 
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [counsellorList, appointmentList] = await Promise.all([fetchCounsellors(), fetchAppointments()]);
+      const [counsellorList, appointmentList] = await Promise.all([
+        fetchCounsellors(),
+        fetchAppointments(),
+      ]);
       setCounsellors(counsellorList);
       setAppointments(appointmentList);
-      
+
       if (counsellorList.length > 0) {
         setSelectedCounsellorId((prev) => prev ?? counsellorList[0].id);
       }
@@ -81,78 +125,102 @@ export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, on
   }, [loadData]);
 
   const counsellor = counsellors.find((c) => c.id === selectedCounsellorId) || null;
-  
-  // 1. Helper to determine if a date string is outside the counsellor's work schedule
-  const isDayDisabled = useCallback((dateString: string) => {
-    if (!counsellor || !counsellor.availability_slots) return true;
-    
-    const targetWeekday = toBackendWeekday(weekdayOfISODate(dateString));
-    const worksThisDay = counsellor.availability_slots.some(slot => slot.weekday === targetWeekday);
-    
-    // Disable past dates
-    const todayStr = new Date().toISOString().slice(0, 10);
-    return !worksThisDay || dateString < todayStr;
-  }, [counsellor]);
 
-  // 2. Computed list of matching time slots based on the chosen calendar date string
+  const isDayDisabled = useCallback(
+    (dateString: string) => {
+      if (!counsellor || !counsellor.availability_slots) return true;
+
+      const targetWeekday = toBackendWeekday(weekdayOfISODate(dateString));
+      const worksThisDay = counsellor.availability_slots.some(
+        (slot) => slot.weekday === targetWeekday
+      );
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      return !worksThisDay || dateString < todayStr;
+    },
+    [counsellor]
+  );
+
+  // Slots mapped with location data
   const timesForSelectedDate = useMemo(() => {
     if (!selectedDateISO || !counsellor || !counsellor.availability_slots) return [];
-    
+
     const targetWeekday = toBackendWeekday(weekdayOfISODate(selectedDateISO));
     return counsellor.availability_slots
       .filter((slot) => slot.weekday === targetWeekday)
-      .map((slot) => slot.slot_time)
-      .sort();
+      .sort((a, b) => a.slot_time.localeCompare(b.slot_time));
   }, [selectedDateISO, counsellor]);
 
-  // 3. Dynamic markings logic highlighting working days with subtle dots
+  // Selected slot details (for location extraction)
+  const selectedSlot = useMemo(() => {
+    return timesForSelectedDate.find((s) => s.slot_time === selectedTime) || null;
+  }, [timesForSelectedDate, selectedTime]);
+
+  // Calendar Markings
+  // Calendar Markings
   const calendarMarkings = useMemo(() => {
     const config: Record<string, any> = {};
     if (!counsellor || !counsellor.availability_slots) return config;
 
     const availableWeekdays = [
-      ...new Set(counsellor.availability_slots.map((s) => s.weekday)),
+      ...new Set(counsellor.availability_slots.map((s) => Number(s.weekday))),
     ];
 
     const today = new Date();
-    const currentYear = today.getFullYear();
-    const currentMonth = today.getMonth();
+    today.setHours(0, 0, 0, 0);
 
-    // Loop through days of the current month view
-    for (let d = 1; d <= 31; d++) {
-      const dateObj = new Date(currentYear, currentMonth, d);
-      if (dateObj.getMonth() !== currentMonth) break;
+    for (let i = 0; i < 60; i++) {
+      const dateObj = new Date(today);
+      dateObj.setDate(today.getDate() + i);
 
-      const compareDate = new Date(currentYear, currentMonth, d);
-      compareDate.setHours(0, 0, 0, 0);
-      const zeroToday = new Date();
-      zeroToday.setHours(0, 0, 0, 0);
+      const year = dateObj.getFullYear();
+      const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const day = String(dateObj.getDate()).padStart(2, "0");
+      const dateString = `${year}-${month}-${day}`;
 
-      if (compareDate >= zeroToday) {
-        const backendWeekday = toBackendWeekday(dateObj.getDay());
-        
-        if (availableWeekdays.includes(backendWeekday)) {
-          const dateString = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-          config[dateString] = {
-            marked: true,
-            dotColor: '#5dade2',
-          };
-        }
+      const backendWeekday = toBackendWeekday(dateObj.getDay());
+
+      if (availableWeekdays.includes(backendWeekday)) {
+        config[dateString] = {
+          markingType: "custom",
+          marked: true,
+          dotColor: "#38bdf8",
+          customStyles: {
+            container: {
+              backgroundColor: isDark ? "#0284c730" : "#e0f2fe",
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: "#38bdf8",
+            },
+            text: {
+              color: isDark ? "#38bdf8" : "#0284c7",
+              fontWeight: "bold",
+            },
+          },
+        };
       }
     }
 
-    // Always overlay a clean selected circle background on top of active states
     if (selectedDateISO) {
       config[selectedDateISO] = {
         ...config[selectedDateISO],
+        markingType: "custom",
         selected: true,
-        selectedColor: "#5dade2",
-        selectedTextColor: "#ffffff",
+        customStyles: {
+          container: {
+            backgroundColor: "#38bdf8",
+            borderRadius: 8,
+          },
+          text: {
+            color: "#ffffff",
+            fontWeight: "bold",
+          },
+        },
       };
     }
 
     return config;
-  }, [selectedDateISO, counsellor]);
+  }, [selectedDateISO, counsellor, isDark]);
 
   const resetForm = () => {
     setReschedulingId(null);
@@ -178,8 +246,14 @@ export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, on
         style: "destructive",
         onPress: async () => {
           try {
-            const updated = await updateAppointment(appt.id, { status: "cancelled" });
-            setAppointments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            await updateAppointment(appt.id, { status: "cancelled" });
+            
+            // Forcefully update local state by mapping and overriding status
+            setAppointments((prev) =>
+              prev.map((a) => (String(a.id) === String(appt.id) ? { ...a, status: "cancelled" } : a))
+            );
+
+            await cancelAppointmentReminder(appt.id);
           } catch (e: any) {
             Alert.alert("Couldn't cancel", e?.message || "Please try again.");
           }
@@ -190,12 +264,21 @@ export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, on
 
   const handleConfirm = async () => {
     if (!selectedCounsellorId || !selectedDateISO || !selectedTime) {
-      Alert.alert("Missing info", "Please select a counsellor, date, and time before confirming.");
+      Alert.alert(
+        "Missing info",
+        "Please select a counsellor, date, and time before confirming."
+      );
       return;
     }
 
-    // Direct local ISO assembly prevents the Javascript date engine from twisting timezones
-    const appointmentDateISO = `${selectedDateISO}T${selectedTime}`;
+    const formattedTime =
+      selectedTime.split(":").length === 2
+        ? `${selectedTime}:00`
+        : selectedTime;
+
+    const appointmentDateISO = `${selectedDateISO}T${formattedTime}`;
+    const counsellorName = counsellor?.name || "your counsellor";
+    const location = selectedSlot?.location || "Consultation Office";
 
     setSubmitting(true);
     try {
@@ -203,28 +286,58 @@ export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, on
         const updated = await updateAppointment(reschedulingId, {
           counsellor: selectedCounsellorId,
           appointment_date: appointmentDateISO,
-          notes,
+          notes: notes.trim(),
         });
-        setAppointments((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-        Alert.alert("Appointment updated", `Rescheduled to ${formatDateLabel(selectedDateISO)} at ${formatSlotTime(selectedTime)}.`, [
-          { text: "OK", onPress: resetForm },
-        ]);
+        setAppointments((prev) =>
+          prev.map((a) => (String(a.id) === String(updated.id) ? updated : a))
+        );
+
+        await scheduleAppointmentReminder(
+          updated.id,
+          counsellorName,
+          location,
+          new Date(`${selectedDateISO}T${formattedTime}`),
+          30
+        );
+
+        Alert.alert(
+          "Appointment updated",
+          `Rescheduled with ${counsellorName} for ${formatDateLabel(selectedDateISO)} at ${formatSlotTime(
+            selectedTime
+          )} (${location}).`,
+          [{ text: "OK", onPress: resetForm }]
+        );
       } else {
         const created = await createAppointment({
           counsellor: selectedCounsellorId,
           appointment_date: appointmentDateISO,
-          notes,
+          notes: notes.trim(),
         });
         setAppointments((prev) => [...prev, created]);
+
+        await scheduleAppointmentReminder(
+          created.id,
+          counsellorName,
+          location,
+          new Date(`${selectedDateISO}T${formattedTime}`),
+          30
+        );
+
         Alert.alert(
           "Booking confirmed",
-          `Your appointment with ${counsellor?.name} is set for ${formatDateLabel(selectedDateISO)} at ${formatSlotTime(selectedTime)}.`,
+          `Your appointment with ${counsellorName} is set for ${formatDateLabel(
+            selectedDateISO
+          )} at ${formatSlotTime(selectedTime)} (${location}).`,
           [{ text: "OK", onPress: resetForm }]
         );
       }
     } catch (e: any) {
       console.error("Booking Error Details:", e?.response?.data || e);
-      const backendError = e?.response?.data ? JSON.stringify(e.response.data) : e?.message;
+      const backendError = e?.response?.data
+        ? typeof e.response.data === "string"
+          ? e.response.data
+          : JSON.stringify(e.response.data)
+        : e?.message;
       Alert.alert(
         reschedulingId ? "Couldn't reschedule" : "Couldn't book appointment",
         backendError || "Please try again."
@@ -234,227 +347,397 @@ export default function BookAppointmentScreen({ user, onOpenMenu, onNavigate, on
     }
   };
 
-  const upcoming = appointments.filter((a) => a.status === "upcoming");
+const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() === "upcoming");
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-        <View style={styles.centerFill}>
-          <ActivityIndicator color="#5dade2" />
+      <SafeAreaView className="flex-1 bg-slate-100 dark:bg-slate-900">
+        <AppHeader
+          userName={user.name}
+          onMenuPress={onOpenMenu}
+          onAvatarPress={() => onNavigate("profile")}
+        />
+        <View className="flex-1 justify-center items-center">
+          <ActivityIndicator size="large" color="#38bdf8" />
         </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+    <SafeAreaView className="flex-1 bg-slate-100 dark:bg-slate-900">
+      <AppHeader
+        userName={user.name}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => onNavigate("profile")}
+      />
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+        className="px-6 mt-2"
+      >
+        <TouchableOpacity
+          onPress={onBack}
+          activeOpacity={0.7}
+          className="my-2 self-start"
+        >
+          <Text className="text-slate-600 dark:text-slate-400 font-medium text-sm">
+            ← Back
+          </Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Book Appointment</Text>
-        <Text style={styles.subtitle}>Choose a suitable time to speak with a counsellor privately.</Text>
+
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center mt-1">
+          Book Appointment
+        </Text>
+        <Text className="text-slate-600 dark:text-slate-300 text-sm text-center mt-2 mb-5 leading-5">
+          Choose a suitable time to speak with a counsellor privately.
+        </Text>
 
         {loadError && (
-          <View style={styles.errorBanner}>
-            <Text style={styles.errorText}>{loadError}</Text>
+          <View className="bg-red-500/10 dark:bg-red-500/20 rounded-xl p-3.5 mb-4 border border-red-500/20">
+            <Text className="text-red-500 text-xs">{loadError}</Text>
             <TouchableOpacity onPress={loadData} activeOpacity={0.7}>
-              <Text style={styles.retryText}>Tap to retry</Text>
+              <Text className="text-red-500 font-semibold text-xs mt-1.5">
+                Tap to retry
+              </Text>
             </TouchableOpacity>
           </View>
         )}
 
         {upcoming.length > 0 && (
-          <View style={styles.existingSection}>
-            <Text style={styles.sectionLabel}>Your Upcoming Appointments</Text>
-            {upcoming.map((a) => (
-              <View key={a.id} style={styles.apptCard}>
-                <Text style={styles.apptCounsellor}>{a.counsellor_name}</Text>
-                <Text style={styles.apptDateTime}>
-                  {formatDateLabel(a.appointment_date.slice(0, 10))} · {formatSlotTime(a.appointment_date.slice(11, 19))}
-                </Text>
-                {!!a.notes && <Text style={styles.apptNotes}>{a.notes}</Text>}
-                <View style={styles.apptButtonRow}>
-                  <TouchableOpacity onPress={() => handleStartReschedule(a)} activeOpacity={0.7} style={styles.rescheduleButton}>
-                    <Text style={styles.rescheduleText}>Reschedule</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => handleCancelAppointment(a)} activeOpacity={0.7} style={styles.cancelButton}>
-                    <Text style={styles.cancelText}>Cancel</Text>
-                  </TouchableOpacity>
+          <View className="mb-6">
+            <Text className="text-sky-950 dark:text-sky-100 font-bold text-base mb-3">
+              Your Upcoming Appointments
+            </Text>
+            {upcoming.map((a) => {
+              const apptCounsellor = counsellors.find((c) => c.id === a.counsellor);
+              const counsellorName = a.counsellor_name || apptCounsellor?.name || "Counsellor";
+              
+              // Extract location from appointment data or selected slot, default to "N/A"
+              const location = (a as any).location || "N/A";
+
+              return (
+                <View
+                  key={a.id}
+                  className="bg-white dark:bg-slate-800 rounded-2xl p-5 mb-3 shadow-sm border border-sky-900/5 dark:border-slate-700"
+                >
+                  <Text className="text-sky-950 dark:text-sky-100 font-bold text-base">
+                    {counsellorName}
+                  </Text>
+                  
+                  <Text className="text-slate-600 dark:text-slate-300 text-sm mt-1">
+                    {formatDateLabel(a.appointment_date.slice(0, 10))} ·{" "}
+                    {formatSlotTime(a.appointment_date.slice(11, 19))}
+                  </Text>
+
+                  {/* LOCATION DISPLAY */}
+                  <View className="flex-row items-center mt-2">
+                    <MapPin size={14} color={isDark ? "#94a3b8" : "#64748b"} />
+                    <Text className="text-slate-500 dark:text-slate-400 text-xs font-medium ml-1.5">
+                      {location}
+                    </Text>
+                  </View>
+
+                  {!!a.notes && (
+                    <Text className="text-slate-500 dark:text-slate-400 text-xs mt-2 italic">
+                      "{a.notes}"
+                    </Text>
+                  )}
+
+                  <View className="flex-row gap-2.5 mt-4">
+                    <TouchableOpacity
+                      onPress={() => handleStartReschedule(a)}
+                      activeOpacity={0.7}
+                      className="flex-1 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 items-center border border-sky-200 dark:border-sky-800"
+                    >
+                      <Text className="text-sky-600 dark:text-sky-400 font-semibold text-xs">
+                        Reschedule
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleCancelAppointment(a)}
+                      activeOpacity={0.7}
+                      className="flex-1 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 items-center border border-red-200 dark:border-red-900/50"
+                    >
+                      <Text className="text-red-600 dark:text-red-400 font-semibold text-xs">
+                        Cancel
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
 
-        <Text style={styles.sectionLabel}>{reschedulingId ? "Reschedule Appointment" : "Book New Appointment"}</Text>
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-base mb-3">
+          {reschedulingId ? "Reschedule Appointment" : "Book New Appointment"}
+        </Text>
 
-        <Text style={styles.fieldLabel}>Counsellor</Text>
+        <Text className="text-sky-950 dark:text-sky-100 font-semibold text-sm mb-2 mt-3">
+          Counsellor
+        </Text>
         {counsellors.length === 0 ? (
-          <Text style={styles.emptyText}>No counsellors are available to book right now.</Text>
+          <Text className="text-slate-500 dark:text-slate-400 text-xs mb-4 mt-1">
+            No counsellors are available to book right now.
+          </Text>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.counsellorScroller} contentContainerStyle={{ gap: 10 }}>
-            {counsellors.map((c) => (
-              <TouchableOpacity
-                key={c.id}
-                onPress={() => {
-                  if (selectedCounsellorId !== c.id) {
-                    setSelectedCounsellorId(c.id);
-                    setSelectedDateISO(null);
-                    setSelectedTime(null);
-                  }
-                }}
-                activeOpacity={0.8}
-                style={[styles.counsellorChip, selectedCounsellorId === c.id && styles.counsellorChipSelected]}
-              >
-                <Text style={[styles.counsellorChipText, selectedCounsellorId === c.id && styles.counsellorChipTextSelected]}>{c.name}</Text>
-                {!!c.specialization && (
-                  <Text style={[styles.counsellorChipSubtext, selectedCounsellorId === c.id && styles.counsellorChipTextSelected]}>
-                    {c.specialization}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+          <TouchableOpacity
+            onPress={() => setIsPickerVisible(true)}
+            activeOpacity={0.8}
+            className="bg-white dark:bg-slate-800 rounded-2xl px-5 py-3.5 mb-3 flex-row items-center justify-between border border-sky-900/10 dark:border-slate-700 shadow-sm"
+          >
+            <View className="flex-1 pr-2">
+              <Text className="text-sky-950 dark:text-sky-100 font-bold text-base">
+                {counsellor?.name || "Select a Counsellor"}
+              </Text>
+              {!!counsellor?.specialization && (
+                <Text className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
+                  {counsellor.specialization}
+                </Text>
+              )}
+            </View>
+            <Text className="text-slate-400 dark:text-slate-500 font-bold text-sm">
+              ▼
+            </Text>
+          </TouchableOpacity>
         )}
 
-        <Text style={styles.fieldLabel}>Date</Text>
-        
-        <View style={styles.calendarContainer}>
+        <Text className="text-sky-950 dark:text-sky-100 font-semibold text-sm mb-2 mt-3">
+          Date
+        </Text>
+
+        <View className="bg-white dark:bg-slate-800 rounded-2xl overflow-hidden shadow-sm p-2 mb-2 border border-sky-900/10 dark:border-slate-700">
           <Calendar
+            markingType={"custom"}
             current={selectedDateISO || undefined}
             markedDates={calendarMarkings}
             onDayPress={(day) => {
               if (isDayDisabled(day.dateString)) {
-                Alert.alert("Unavailable Date", "This counsellor does not have availability set for this day.");
+                Alert.alert(
+                  "Unavailable Date",
+                  "This counsellor does not have availability set for this day."
+                );
                 return;
               }
               setSelectedDateISO(day.dateString);
               setSelectedTime(null);
             }}
             theme={{
-              backgroundColor: "#ffffff",
-              calendarBackground: "#ffffff",
-              textSectionTitleColor: "#4a5a6a",
-              selectedDayBackgroundColor: "#5dade2",
+              backgroundColor: "transparent",
+              calendarBackground: "transparent",
+              textSectionTitleColor: isDark ? "#94a3b8" : "#64748b",
+              selectedDayBackgroundColor: "#38bdf8",
               selectedDayTextColor: "#ffffff",
-              todayTextColor: "#5dade2",
-              dayTextColor: "#1b4965",
-              textDisabledColor: "#cbd5e1",
-              arrowColor: "#1b4965",
-              monthTextColor: "#1b4965",
+              todayTextColor: "#38bdf8",
+              dayTextColor: isDark ? "#f8fafc" : "#0f172a",
+              textDisabledColor: isDark ? "#334155" : "#cbd5e1",
+              arrowColor: "#38bdf8",
+              monthTextColor: isDark ? "#f8fafc" : "#0f172a",
               textDayFontWeight: "600",
               textMonthFontWeight: "700",
               textDayHeaderFontWeight: "600",
               textDayFontSize: 14,
               textMonthFontSize: 16,
-              textDayHeaderFontSize: 13
+              textDayHeaderFontSize: 13,
             }}
             style={{ borderRadius: 16 }}
           />
         </View>
 
         {counsellor && (
-          <Text style={styles.calendarHint}>
+          <Text className="text-slate-500 dark:text-slate-400 text-xs text-center mt-1">
             {counsellor.name} is available on:{" "}
-            {counsellor.availability_slots && counsellor.availability_slots.length > 0
-              ? [...new Set(counsellor.availability_slots.map((s) => s.weekday_display))].join(", ")
-              : "No days set or missing fields in API response."}
+            {counsellor.availability_slots &&
+            counsellor.availability_slots.length > 0
+              ? [
+                  ...new Set(
+                    counsellor.availability_slots.map((s) => s.weekday_display)
+                  ),
+                ].join(", ")
+              : "No availability set."}
           </Text>
         )}
 
-        <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Time</Text>
+        <Text className="text-sky-950 dark:text-sky-100 font-semibold text-sm mb-2 mt-4">
+          Time
+        </Text>
         {!selectedDateISO ? (
-          <Text style={styles.emptyText}>Please select a date on the calendar above to view open times.</Text>
+          <Text className="text-slate-500 dark:text-slate-400 text-xs mb-4 mt-1">
+            Please select a date on the calendar above to view open times.
+          </Text>
         ) : timesForSelectedDate.length === 0 ? (
-          <Text style={styles.emptyText}>No available slots on this date.</Text>
+          <Text className="text-slate-500 dark:text-slate-400 text-xs mb-4 mt-1">
+            No available slots on this date.
+          </Text>
         ) : (
-          <View style={styles.timeGrid}>
-            {timesForSelectedDate.map((t) => (
-              <TouchableOpacity
-                key={t}
-                onPress={() => setSelectedTime(t)}
-                activeOpacity={0.8}
-                style={[styles.timeChip, selectedTime === t && styles.timeChipSelected]}
-              >
-                <Text style={[styles.timeChipText, selectedTime === t && styles.timeChipTextSelected]}>{formatSlotTime(t)}</Text>
-              </TouchableOpacity>
-            ))}
+          <View className="mb-4 mt-1">
+            <View className="flex-row flex-wrap gap-2.5 mb-2">
+              {timesForSelectedDate.map((slot) => {
+                const isSelected = selectedTime === slot.slot_time;
+                return (
+                  <TouchableOpacity
+                    key={slot.id || slot.slot_time}
+                    onPress={() => setSelectedTime(slot.slot_time)}
+                    activeOpacity={0.8}
+                    className={`rounded-xl px-4 py-2.5 shadow-sm border ${
+                      isSelected
+                        ? "bg-sky-400 dark:bg-sky-500 border-sky-400 dark:border-sky-500"
+                        : "bg-white dark:bg-slate-800 border-sky-900/10 dark:border-slate-700"
+                    }`}
+                  >
+                    <Text
+                      className={`font-semibold text-xs ${
+                        isSelected
+                          ? "text-white"
+                          : "text-sky-950 dark:text-sky-100"
+                      }`}
+                    >
+                      {formatSlotTime(slot.slot_time)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* LOCATION DISPLAY */}
+            {selectedSlot && (
+              <View className="flex-row items-center bg-emerald-50 dark:bg-emerald-950/40 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/50 mt-1.5">
+                <MapPin size={16} color="#10b981" />
+                <Text className="text-xs text-emerald-800 dark:text-emerald-300 font-medium ml-2 flex-1">
+                  Location: {selectedSlot.location || "Office Location (Consultation Office)"}
+                </Text>
+              </View>
+            )}
           </View>
         )}
 
-        <Text style={styles.fieldLabel}>Notes</Text>
+        <Text className="text-sky-950 dark:text-sky-100 font-semibold text-sm mb-2 mt-3">
+          Notes
+        </Text>
         <TextInput
           placeholder="Additional notes (optional)"
-          placeholderTextColor="#8a96a3"
+          placeholderTextColor="#94a3b8"
           value={notes}
           onChangeText={setNotes}
-          style={styles.notesInput}
+          className="bg-white dark:bg-slate-800 rounded-2xl px-5 py-4 mb-5 text-sky-950 dark:text-slate-100 text-sm min-h-[100px] border border-sky-900/10 dark:border-slate-700 shadow-sm"
           multiline
           numberOfLines={4}
           textAlignVertical="top"
         />
 
-        <TouchableOpacity onPress={handleConfirm} activeOpacity={0.85} disabled={submitting} style={[styles.confirmButton, submitting && styles.confirmButtonDisabled]}>
-          {submitting ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.confirmText}>{reschedulingId ? "Save changes" : "Confirm booking"}</Text>}
+        <TouchableOpacity
+          onPress={handleConfirm}
+          activeOpacity={0.85}
+          disabled={submitting}
+          className={`bg-sky-400 dark:bg-sky-500 rounded-2xl py-4 items-center mb-3 ${
+            submitting
+              ? "opacity-60"
+              : "active:bg-sky-500 dark:active:bg-sky-600"
+          }`}
+        >
+          {submitting ? (
+            <ActivityIndicator color="#ffffff" />
+          ) : (
+            <Text className="text-white font-semibold text-base">
+              {reschedulingId ? "Save changes" : "Confirm booking"}
+            </Text>
+          )}
         </TouchableOpacity>
-        
+
         {reschedulingId && (
-          <TouchableOpacity onPress={resetForm} activeOpacity={0.7} style={styles.cancelEditButton}>
-            <Text style={styles.cancelEditText}>Cancel editing</Text>
+          <TouchableOpacity
+            onPress={resetForm}
+            activeOpacity={0.7}
+            className="items-center py-2.5 mb-2"
+          >
+            <Text className="text-slate-500 dark:text-slate-400 font-medium text-xs">
+              Cancel editing
+            </Text>
           </TouchableOpacity>
         )}
-        <Text style={styles.confidentialNote}>Your appointment request will remain confidential.</Text>
+        <Text className="text-slate-600 dark:text-slate-400 text-xs text-center">
+          Your appointment request will remain confidential.
+        </Text>
       </ScrollView>
+
+      {/* COUNSELLOR SELECTION MODAL */}
+      <Modal
+        visible={isPickerVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsPickerVisible(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setIsPickerVisible(false)}
+          className="flex-1 bg-black/50 justify-center px-6"
+        >
+          <View
+            onStartShouldSetResponder={() => true}
+            className="bg-white dark:bg-slate-800 rounded-3xl max-h-[60%] overflow-hidden border border-sky-900/10 dark:border-slate-700 shadow-xl p-4"
+          >
+            <Text className="text-sky-950 dark:text-sky-100 font-bold text-lg mb-3 px-2">
+              Select a Counsellor
+            </Text>
+            <FlatList
+              data={counsellors}
+              keyExtractor={(item) => item.id}
+              showsVerticalScrollIndicator={true}
+              renderItem={({ item }) => {
+                const isSelected = item.id === selectedCounsellorId;
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (selectedCounsellorId !== item.id) {
+                        setSelectedCounsellorId(item.id);
+                        setSelectedDateISO(null);
+                        setSelectedTime(null);
+                      }
+                      setIsPickerVisible(false);
+                    }}
+                    activeOpacity={0.7}
+                    className={`py-3 px-4 rounded-xl mb-1.5 flex-row items-center justify-between ${
+                      isSelected
+                        ? "bg-sky-50 dark:bg-sky-950/40"
+                        : "active:bg-slate-100 dark:active:bg-slate-700/50"
+                    }`}
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text
+                        className={`font-semibold text-base ${
+                          isSelected
+                            ? "text-sky-500 dark:text-sky-400"
+                            : "text-sky-950 dark:text-sky-100"
+                        }`}
+                      >
+                        {item.name}
+                      </Text>
+                      {!!item.specialization && (
+                        <Text className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
+                          {item.specialization}
+                        </Text>
+                      )}
+                    </View>
+                    {isSelected && (
+                      <Text className="text-sky-500 font-bold text-sm">✓</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              }}
+            />
+            <TouchableOpacity
+              onPress={() => setIsPickerVisible(false)}
+              activeOpacity={0.7}
+              className="mt-3 py-3 items-center rounded-xl bg-slate-100 dark:bg-slate-700"
+            >
+              <Text className="text-slate-700 dark:text-slate-200 font-semibold text-sm">
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#f4f6f8" },
-  centerFill: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginBottom: 8, marginTop: 8, alignSelf: "flex-start" },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginTop: 8, marginBottom: 20, lineHeight: 20 },
-  errorBanner: { backgroundColor: "#fdecec", borderRadius: 12, padding: 14, marginBottom: 16 },
-  errorText: { color: "#ef4444", fontSize: 13 },
-  retryText: { color: "#ef4444", fontWeight: "600", fontSize: 13, marginTop: 6 },
-  emptyText: { color: "#8a96a3", fontSize: 13, marginBottom: 16, marginTop: 4 },
-  existingSection: { marginBottom: 24 },
-  sectionLabel: { color: "#1b4965", fontWeight: "700", fontSize: 16, marginBottom: 12 },
-  apptCard: { backgroundColor: "#ffffff", borderRadius: 16, paddingHorizontal: 18, paddingVertical: 16, marginBottom: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  apptCounsellor: { color: "#1b4965", fontWeight: "700", fontSize: 15 },
-  apptDateTime: { color: "#4a5a6a", fontSize: 14, marginTop: 4 },
-  apptNotes: { color: "#8a96a3", fontSize: 12, marginTop: 4 },
-  apptButtonRow: { flexDirection: "row", gap: 10, marginTop: 12 },
-  rescheduleButton: { flex: 1, paddingVertical: 10, borderRadius: 12, backgroundColor: "#eef5fb", alignItems: "center" },
-  rescheduleText: { color: "#5dade2", fontWeight: "600", fontSize: 13 },
-  cancelButton: { flex: 1, paddingVertical: 10, borderRadius: 12, backgroundColor: "#fdecec", alignItems: "center" },
-  cancelText: { color: "#ef4444", fontWeight: "600", fontSize: 13 },
-  fieldLabel: { color: "#1b4965", fontWeight: "600", fontSize: 14, marginBottom: 8, marginTop: 12 },
-  counsellorScroller: { marginBottom: 4 },
-  counsellorChip: { backgroundColor: "#ffffff", borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, minWidth: 130, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
-  counsellorChipSelected: { backgroundColor: "#5dade2" },
-  counsellorChipText: { color: "#1b4965", fontWeight: "700", fontSize: 14 },
-  counsellorChipSubtext: { color: "#4a5a6a", fontSize: 12, marginTop: 2 },
-  counsellorChipTextSelected: { color: "#ffffff" },
-  calendarContainer: { backgroundColor: "#ffffff", borderRadius: 16, overflow: "hidden", shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, padding: 8, marginBottom: 8 },
-  calendarHint: { color: "#8a96a3", fontSize: 12, textAlign: "center", marginTop: 4 },
-  timeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 16, marginTop: 4 },
-  timeChip: { backgroundColor: "#ffffff", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
-  timeChipSelected: { backgroundColor: "#5dade2" },
-  timeChipText: { color: "#1b4965", fontWeight: "600", fontSize: 13 },
-  timeChipTextSelected: { color: "#ffffff" },
-  notesInput: { backgroundColor: "#ffffff", borderRadius: 16, paddingHorizontal: 20, paddingVertical: 16, marginBottom: 20, color: "#1b4965", fontSize: 14, minHeight: 100, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  confirmButton: { backgroundColor: "#5dade2", borderRadius: 16, paddingVertical: 16, alignItems: "center", marginBottom: 12 },
-  confirmButtonDisabled: { opacity: 0.6 },
-  confirmText: { color: "#ffffff", fontWeight: "600", fontSize: 16 },
-  cancelEditButton: { alignItems: "center", paddingVertical: 10, marginBottom: 8 },
-  cancelEditText: { color: "#8a96a3", fontWeight: "500", fontSize: 13 },
-  confidentialNote: { color: "#4a5a6a", fontSize: 12, textAlign: "center" },
-});

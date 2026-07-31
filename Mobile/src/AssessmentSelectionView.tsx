@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity } from "react-native";
 
 interface SelectionProps {
   onSelect: (title: "PSS-10" | "DASS-21") => void;
@@ -8,65 +8,61 @@ interface SelectionProps {
 
 export default function AssessmentSelectionView({ onSelect, onBack }: SelectionProps) {
   return (
-    <View style={styles.selectionBlock}>
-      <TouchableOpacity onPress={onBack} style={styles.backButton}>
-        <Text style={styles.backText}>← Back to Dashboard</Text>
+    <View className="mt-2">
+      <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-3 self-start">
+        <Text className="text-gray-600 dark:text-slate-400 font-semibold text-sm">
+          ← Back to Dashboard
+        </Text>
       </TouchableOpacity>
       
-      <Text style={styles.mainFlowHeader}>Select Assessment</Text>
-      <Text style={styles.mainFlowDesc}>
+      <Text className="text-cyan-900 dark:text-cyan-200 font-bold text-2xl text-center mb-2">
+        Select Assessment
+      </Text>
+      <Text className="text-gray-600 dark:text-slate-400 text-sm text-center mb-7 leading-5">
         Choose a screening tool below to check your current mental wellness metrics.
       </Text>
 
       {/* PSS-10 Card */}
-      <TouchableOpacity style={styles.selectionCard} onPress={() => onSelect("PSS-10")} activeOpacity={0.8}>
-        <View style={styles.cardHeaderRow}>
-          <Text style={styles.cardTitle}>PSS-10 Check-in</Text>
-          <View style={[styles.lenBadge, { backgroundColor: "#eaf2f8" }]}>
-            <Text style={[styles.lenBadgeText, { color: "#2980b9" }]}>10 Questions</Text>
+      <TouchableOpacity 
+        className="bg-white dark:bg-slate-800 rounded-2xl p-5 mb-4 shadow-sm active:bg-gray-50 dark:active:bg-slate-700/80" 
+        onPress={() => onSelect("PSS-10")} 
+        activeOpacity={0.8}
+      >
+        <View className="flex-row justify-between items-center mb-2">
+          <Text className="text-cyan-900 dark:text-cyan-100 font-bold text-lg">
+            PSS-10 Check-in
+          </Text>
+          <View className="bg-sky-100 dark:bg-sky-950 px-2.5 py-1 rounded-lg">
+            <Text className="text-sky-700 dark:text-sky-300 text-xs font-bold">
+              10 Questions
+            </Text>
           </View>
         </View>
-        <Text style={styles.cardBody}>
+        <Text className="text-gray-600 dark:text-slate-300 text-xs leading-5">
           Perceived Stress Scale. Evaluates how unpredictable or overloaded your life circumstances have felt over the past month.
         </Text>
       </TouchableOpacity>
 
       {/* DASS-21 Card */}
-      <TouchableOpacity style={styles.selectionCard} onPress={() => onSelect("DASS-21")} activeOpacity={0.8}>
-        <View style={styles.cardHeaderRow}>
-          <Text style={styles.cardTitle}>DASS-21 Evaluation</Text>
-          <View style={[styles.lenBadge, { backgroundColor: "#fdf2e9" }]}>
-            <Text style={[styles.lenBadgeText, { color: "#d35400" }]}>21 Questions</Text>
+      <TouchableOpacity 
+        className="bg-white dark:bg-slate-800 rounded-2xl p-5 mb-4 shadow-sm active:bg-gray-50 dark:active:bg-slate-700/80" 
+        onPress={() => onSelect("DASS-21")} 
+        activeOpacity={0.8}
+      >
+        <View className="flex-row justify-between items-center mb-2">
+          <Text className="text-cyan-900 dark:text-cyan-100 font-bold text-lg">
+            DASS-21 Evaluation
+          </Text>
+          <View className="bg-orange-100 dark:bg-orange-950/80 px-2.5 py-1 rounded-lg">
+            <Text className="text-orange-700 dark:text-orange-300 text-xs font-bold">
+              21 Questions
+            </Text>
           </View>
         </View>
-        <Text style={styles.cardBody}>
+        <Text className="text-gray-600 dark:text-slate-300 text-xs leading-5">
           Depression, Anxiety, and Stress Scales. Identifies independent emotional factors experienced over the past week.
         </Text>
       </TouchableOpacity>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  selectionBlock: { marginTop: 8 },
-  backButton: { marginBottom: 12, marginTop: 12 },
-  backText: { color: "#4a5a6a", fontWeight: "600", fontSize: 14 },
-  mainFlowHeader: { fontSize: 24, fontWeight: "700", color: "#1b4965", textAlign: "center", marginBottom: 8 },
-  mainFlowDesc: { fontSize: 14, color: "#4a5a6a", textAlign: "center", marginBottom: 28, lineHeight: 20 },
-  selectionCard: { 
-    backgroundColor: "#ffffff", 
-    borderRadius: 20, 
-    padding: 20, 
-    marginBottom: 16, 
-    shadowColor: "#000", 
-    shadowOpacity: 0.04, 
-    shadowRadius: 5, 
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2 // Shadow fallback for Android development testing
-  },
-  cardHeaderRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  cardTitle: { color: "#1b4965", fontWeight: "700", fontSize: 18 },
-  lenBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  lenBadgeText: { fontSize: 11, fontWeight: "700" },
-  cardBody: { color: "#5a6a7a", fontSize: 13, lineHeight: 18 },
-});

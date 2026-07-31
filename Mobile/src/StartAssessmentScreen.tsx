@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, SafeAreaView, Alert, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import { View, Alert, ScrollView, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
 import { fetchAssessmentsTemplate, submitAssessment, ApiQuestion } from "./api";
@@ -11,29 +12,29 @@ import AssessmentResultsView from "./AssessmentResultsView";
 
 interface StartAssessmentScreenProps {
   user: UserProfile;
-  assessmentTitle: "PSS-10" | "DASS-21"; 
+  assessmentTitle: "PSS-10" | "DASS-21";
   onOpenMenu: () => void;
   onNavigate: (page: Page) => void;
   onBack: () => void;
   onAssessmentComplete: () => void;
 }
 
-export default function StartAssessmentScreen({ 
-  user, 
-  assessmentTitle, 
-  onOpenMenu, 
-  onNavigate, 
-  onBack, 
-  onAssessmentComplete 
+export default function StartAssessmentScreen({
+  user,
+  assessmentTitle,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+  onAssessmentComplete,
 }: StartAssessmentScreenProps) {
   const [flowStep, setFlowStep] = useState<"selection" | "quiz" | "results">("selection");
   const [selectedTitle, setSelectedTitle] = useState<"PSS-10" | "DASS-21">(assessmentTitle);
-  
+
   const [loading, setLoading] = useState<boolean>(false);
-  const [templateId, setTemplateId] = useState<string>(""); 
+  const [templateId, setTemplateId] = useState<string>("");
   const [questions, setQuestions] = useState<ApiQuestion[]>([]);
   const [step, setStep] = useState<number>(0);
-  
+
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [finalResult, setFinalResult] = useState<any>(null);
 
@@ -47,7 +48,7 @@ export default function StartAssessmentScreen({
 
     try {
       const data = await fetchAssessmentsTemplate(title);
-      setTemplateId(data.id); 
+      setTemplateId(data.id);
 
       const sortedQuestions = (data.questions || []).sort(
         (a, b) => a.order - b.order
@@ -56,7 +57,7 @@ export default function StartAssessmentScreen({
       setFlowStep("quiz");
     } catch (err: any) {
       Alert.alert("Sync Failure", err.message || "Failed to retrieve the question structure.");
-      setFlowStep("selection"); 
+      setFlowStep("selection");
     } finally {
       setLoading(false);
     }
@@ -69,7 +70,7 @@ export default function StartAssessmentScreen({
     const questionId = currentQuestion.id;
     const updatedAnswers = {
       ...answers,
-      [questionId]: scoreValue
+      [questionId]: scoreValue,
     };
     setAnswers(updatedAnswers);
 
@@ -92,10 +93,17 @@ export default function StartAssessmentScreen({
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#5dade2" />
+      <SafeAreaView
+        edges={["top", "bottom"]}
+        className="flex-1 bg-slate-100 dark:bg-slate-900"
+      >
+        <AppHeader
+          userName={user.name}
+          onMenuPress={onOpenMenu}
+          onAvatarPress={() => onNavigate("profile")}
+        />
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator size="large" color="#0ea5e9" />
         </View>
       </SafeAreaView>
     );
@@ -103,34 +111,42 @@ export default function StartAssessmentScreen({
 
   const progress = questions.length > 0 ? ((step + 1) / questions.length) * 100 : 0;
 
-  const responseOptions = selectedTitle === "DASS-21"
-    ? [
-        { label: "Did not apply to me at all", score: 0 },
-        { label: "Applied to me to some degree", score: 1 },
-        { label: "Applied to me to a considerable degree", score: 2 },
-        { label: "Applied to me very much", score: 3 },
-      ]
-    : [
-        { label: "Never", score: 0 },
-        { label: "Almost Never", score: 1 },
-        { label: "Sometimes", score: 2 },
-        { label: "Fairly Often", score: 3 },
-        { label: "Very Often", score: 4 },
-      ];
+  const responseOptions =
+    selectedTitle === "DASS-21"
+      ? [
+          { label: "Did not apply to me at all", score: 0 },
+          { label: "Applied to me to some degree", score: 1 },
+          { label: "Applied to me to a considerable degree", score: 2 },
+          { label: "Applied to me very much", score: 3 },
+        ]
+      : [
+          { label: "Never", score: 0 },
+          { label: "Almost Never", score: 1 },
+          { label: "Sometimes", score: 2 },
+          { label: "Fairly Often", score: 3 },
+          { label: "Very Often", score: 4 },
+        ];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-      
-      <ScrollView 
-        contentContainerStyle={styles.scrollContent} 
-        showsVerticalScrollIndicator={false} 
-        style={styles.scrollView}
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      className="flex-1 bg-slate-100 dark:bg-slate-900"
+    >
+      <AppHeader
+        userName={user.name}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => onNavigate("profile")}
+      />
+
+      <ScrollView
+        className="px-6 flex-1"
+        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+        showsVerticalScrollIndicator={false}
       >
         {flowStep === "selection" && (
-          <AssessmentSelectionView 
-            onSelect={handleSelectTemplate} 
-            onBack={onBack} 
+          <AssessmentSelectionView
+            onSelect={handleSelectTemplate}
+            onBack={onBack}
           />
         )}
 
@@ -148,20 +164,13 @@ export default function StartAssessmentScreen({
         )}
 
         {flowStep === "results" && finalResult && (
-          <AssessmentResultsView 
-            selectedTitle={selectedTitle} 
-            finalResult={finalResult} 
-            onNavigate={onNavigate} 
+          <AssessmentResultsView
+            selectedTitle={selectedTitle}
+            finalResult={finalResult}
+            onNavigate={onNavigate}
           />
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#ECECEC" }, 
-  centered: { flex: 1, justifyContent: "center", alignItems: "center" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48, flexGrow: 1 }
-});

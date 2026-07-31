@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView } from "react-native";
 import { Page } from "./types";
 
 interface SubScaleData {
@@ -56,33 +56,52 @@ export default function AssessmentResultsView({ selectedTitle, finalResult, onNa
 
   return (
     <ScrollView 
-      style={styles.resultsBlock} 
+      className="mt-2" 
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.scrollContainer}
+      contentContainerStyle={{ paddingBottom: 32 }}
     >
-      <Text style={styles.title}>Your Assessment Report</Text>
-      <Text style={styles.subtitle}>Evaluated on {new Date().toLocaleDateString()}</Text>
+      <Text className="text-cyan-900 dark:text-cyan-200 font-bold text-2xl text-center mt-2">
+        Your Assessment Report
+      </Text>
+      <Text className="text-gray-600 dark:text-slate-400 text-sm text-center mt-2 mb-6">
+        Evaluated on {new Date().toLocaleDateString()}
+      </Text>
 
-      <View style={styles.scoreBadgeCard}>
-        <Text style={styles.resultsLabel}>Cumulative Score Value</Text>
-        <Text style={styles.hugeScore}>{finalResult.score}</Text>
-        <View style={styles.badgeIndicator}>
-          <Text style={styles.badgeText}>{(finalResult.stress_level || "UNKNOWN").toUpperCase()}</Text>
+      <View className="bg-white dark:bg-slate-800 rounded-3xl p-6 items-center mb-6 shadow-sm">
+        <Text className="text-xs text-gray-400 dark:text-slate-400 font-semibold">
+          Cumulative Score Value
+        </Text>
+        <Text className="text-5xl font-extrabold text-cyan-900 dark:text-cyan-100 my-1">
+          {finalResult.score}
+        </Text>
+        <View className="bg-sky-100 dark:bg-sky-950/80 px-3.5 py-1.5 rounded-xl">
+          <Text className="text-xs font-bold text-sky-600 dark:text-sky-400">
+            {(finalResult.stress_level || "UNKNOWN").toUpperCase()}
+          </Text>
         </View>
       </View>
 
       {/* DASS-21 Multi-Metric Sub-scale Analysis */}
       {selectedTitle === "DASS-21" && finalResult.breakdown && (
-        <View style={styles.breakdownContainer}>
-          <Text style={styles.sectionHeader}>Scale Multi-Metric Summary</Text>
-          {Object.entries(finalResult.breakdown).map(([category, info]) => {
-            // Defensively evaluate both camelCase and snake_case API data shapes
+        <View className="bg-white dark:bg-slate-800 rounded-2xl p-4 mb-2 shadow-sm">
+          <Text className="text-base font-bold text-cyan-900 dark:text-cyan-200 mb-2">
+            Scale Multi-Metric Summary
+          </Text>
+          {Object.entries(finalResult.breakdown).map(([category, info], index, array) => {
             const currentSeverity = info.severity || info.stress_level || "Normal";
+            const isLast = index === array.length - 1;
             
             return (
-              <View key={category} style={styles.breakdownRow}>
-                <Text style={styles.breakdownCat}>{category.toUpperCase()}</Text>
-                <Text style={styles.breakdownVal}>
+              <View 
+                key={category} 
+                className={`flex-row justify-between py-2 ${
+                  !isLast ? "border-b border-gray-100 dark:border-slate-700/60" : ""
+                }`}
+              >
+                <Text className="text-xs font-bold text-gray-500 dark:text-slate-400">
+                  {category.toUpperCase()}
+                </Text>
+                <Text className="text-xs text-cyan-900 dark:text-cyan-100 font-semibold">
                   {info.score} ({currentSeverity})
                 </Text>
               </View>
@@ -91,41 +110,36 @@ export default function AssessmentResultsView({ selectedTitle, finalResult, onNa
         </View>
       )}
 
-      <Text style={styles.sectionHeader}>A Message for You</Text>
-      <Text style={styles.adviceParagraph}>{adviceContent.advice}</Text>
+      <Text className="text-base font-bold text-cyan-900 dark:text-cyan-200 mt-4 mb-2">
+        A Message for You
+      </Text>
+      <Text className="text-sm text-gray-600 dark:text-slate-300 leading-5 bg-white dark:bg-slate-800 p-4 rounded-2xl shadow-sm">
+        {adviceContent.advice}
+      </Text>
 
-      <Text style={styles.sectionHeader}>Recommended Action Steps</Text>
+      <Text className="text-base font-bold text-cyan-900 dark:text-cyan-200 mt-4 mb-2">
+        Recommended Action Steps
+      </Text>
       {adviceContent.steps.map((stepItem, index) => (
-        <View key={index} style={styles.actionItemRow}>
-          <Text style={styles.actionItemText}>{stepItem}</Text>
+        <View 
+          key={index} 
+          className="bg-white dark:bg-slate-800 p-3.5 rounded-xl mb-2 border-l-4 border-l-sky-400 dark:border-l-sky-500 shadow-sm"
+        >
+          <Text className="text-xs text-gray-800 dark:text-slate-200 leading-5">
+            {stepItem}
+          </Text>
         </View>
       ))}
 
-      <TouchableOpacity style={styles.primaryFinishBtn} onPress={() => onNavigate("dashboard")} activeOpacity={0.8}>
-        <Text style={styles.finishBtnText}>Return to Dashboard</Text>
+      <TouchableOpacity 
+        className="bg-cyan-900 dark:bg-cyan-700 rounded-2xl py-4 items-center mt-6 mb-3 active:bg-cyan-950 dark:active:bg-cyan-800" 
+        onPress={() => onNavigate("dashboard")} 
+        activeOpacity={0.8}
+      >
+        <Text className="text-white text-base font-bold">
+          Return to Dashboard
+        </Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  resultsBlock: { marginTop: 8 },
-  scrollContainer: { paddingBottom: 32 }, // Ensures bottom button isn't clipped by devices with navigation notches
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginTop: 8, marginBottom: 24 },
-  scoreBadgeCard: { backgroundColor: "#ffffff", borderRadius: 24, padding: 24, alignItems: "center", marginBottom: 24 },
-  resultsLabel: { fontSize: 13, color: "#8a96a3", fontWeight: "600" },
-  hugeScore: { fontSize: 54, fontWeight: "800", color: "#1b4965", marginVertical: 4 },
-  badgeIndicator: { backgroundColor: "#e8f4fd", paddingHorizontal: 14, paddingVertical: 6, borderRadius: 12 },
-  badgeText: { fontSize: 12, fontWeight: "700", color: "#2e86c1" },
-  sectionHeader: { fontSize: 16, fontWeight: "700", color: "#1b4965", marginTop: 16, marginBottom: 8 },
-  adviceParagraph: { fontSize: 14, color: "#4a5a6a", lineHeight: 22, backgroundColor: "#ffffff", padding: 16, borderRadius: 16 },
-  actionItemRow: { backgroundColor: "#ffffff", padding: 14, borderRadius: 12, marginBottom: 8, borderLeftWidth: 4, borderLeftColor: "#5dade2" },
-  actionItemText: { fontSize: 13, color: "#333", lineHeight: 18 },
-  breakdownContainer: { backgroundColor: "#ffffff", borderRadius: 16, padding: 16, marginBottom: 8 },
-  breakdownRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#f0f0f0" },
-  breakdownCat: { fontSize: 12, fontWeight: "700", color: "#5a6a7a" },
-  breakdownVal: { fontSize: 13, color: "#1b4965", fontWeight: "600" },
-  primaryFinishBtn: { backgroundColor: "#1b4965", borderRadius: 16, paddingVertical: 16, alignItems: "center", marginTop: 24, marginBottom: 12 },
-  finishBtnText: { color: "#ffffff", fontSize: 16, fontWeight: "700" }
-});

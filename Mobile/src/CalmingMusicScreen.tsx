@@ -1,15 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
-import { 
-  View, 
-  Text, 
-  ActivityIndicator, 
-  TouchableOpacity, 
-  StyleSheet, 
-  Alert, 
-  Dimensions, 
-  ScrollView 
+import {
+  View,
+  Text,
+  ActivityIndicator,
+  TouchableOpacity,
+  Alert,
+  Dimensions,
+  ScrollView,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context"; // FIXED: Replaced deprecated RN import
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import axios from "axios";
 import { Ionicons } from "@expo/vector-icons";
@@ -49,7 +48,6 @@ const formatTrackUrl = (url: string): string => {
   return url;
 };
 
-// Formats seconds into MM:SS format
 const formatTime = (secondsTotal: number): string => {
   if (!secondsTotal || isNaN(secondsTotal) || secondsTotal <= 0) return "00:00";
   const roundedSeconds = Math.floor(secondsTotal);
@@ -72,11 +70,9 @@ export default function CalmingMusicScreen({
   const sessionCompletedRef = useRef<Record<string, boolean>>({});
   const progressBarRef = useRef<View>(null);
 
-  // Initialize player with 500ms status update interval
   const player = useAudioPlayer(null, { updateInterval: 500 });
   const status = useAudioPlayerStatus(player);
 
-  // Fetch tracks from backend with reliable fallback testing URLs
   useEffect(() => {
     const fetchMusic = async () => {
       try {
@@ -85,39 +81,38 @@ export default function CalmingMusicScreen({
         if (token) {
           headers["Authorization"] = `Bearer ${token}`;
         }
-        
+
         const response = await axios.get<any[]>("http://10.0.2.2:8000/api/wellness/music/", { headers });
-        
+
         const formattedTracks: Track[] = response.data.map((item) => ({
           id: String(item.id),
           title: item.title,
-          url: item.audio_file || item.audio_url || item.url || "", 
+          url: item.audio_file || item.audio_url || item.url || "",
           artist: item.artist || "Natural relaxation",
         }));
 
         setTracks(formattedTracks);
       } catch (err: any) {
         console.warn("Backend fetch failed. Connection Details:", err.response?.data || err.message);
-        // FIXED: Replaced fallback empty URLs with reachable demo URLs so the audio player still runs in offline/dev-test mode
         setTracks([
-          { 
-            id: "1", 
-            title: "Ocean Waves", 
-            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", 
-            artist: "Natural relaxation" 
+          {
+            id: "1",
+            title: "Ocean Waves",
+            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+            artist: "Natural relaxation",
           },
-          { 
-            id: "2", 
-            title: "Rain Sounds", 
-            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3", 
-            artist: "Natural relaxation" 
+          {
+            id: "2",
+            title: "Rain Sounds",
+            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
+            artist: "Natural relaxation",
           },
-          { 
-            id: "3", 
-            title: "Forest Ambiance", 
-            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3", 
-            artist: "Natural relaxation" 
-          }
+          {
+            id: "3",
+            title: "Forest Ambiance",
+            url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
+            artist: "Natural relaxation",
+          },
         ]);
       } finally {
         setLoading(false);
@@ -128,7 +123,6 @@ export default function CalmingMusicScreen({
 
   const currentTrack = tracks[trackIndex];
 
-  // Smooth track swapping + Autoplay
   useEffect(() => {
     if (player && currentTrack?.url) {
       try {
@@ -141,7 +135,6 @@ export default function CalmingMusicScreen({
     }
   }, [trackIndex, currentTrack?.url, player]);
 
-  // Session complete tracking
   useEffect(() => {
     if (status?.playing && currentTrack && !sessionCompletedRef.current[currentTrack.id]) {
       sessionCompletedRef.current[currentTrack.id] = true;
@@ -149,15 +142,15 @@ export default function CalmingMusicScreen({
         onSessionComplete();
       }
     }
-  }, [status?.playing, currentTrack]);
+  }, [status?.playing, currentTrack, onSessionComplete]);
 
   const handlePlayPause = () => {
     if (!player) return;
     try {
       const currentTime = status?.currentTime ?? 0;
       const duration = status?.duration ?? 0;
-      
-      const isFinished = duration > 0 && currentTime >= (duration - 0.5);
+
+      const isFinished = duration > 0 && currentTime >= duration - 0.5;
 
       if (isFinished) {
         player.seekTo(0);
@@ -186,13 +179,12 @@ export default function CalmingMusicScreen({
     setTrackIndex(index);
   };
 
-  // Interactive seek implementation
   const handleProgressBarPress = (event: any) => {
     const duration = status?.duration ?? 0;
     if (!player || duration <= 0) return;
 
     const touchX = event.nativeEvent.locationX;
-    
+
     progressBarRef.current?.measure((x, y, widthMeasured) => {
       if (widthMeasured > 0) {
         const percentage = touchX / widthMeasured;
@@ -204,9 +196,11 @@ export default function CalmingMusicScreen({
 
   if (loading && tracks.length === 0) {
     return (
-      <View style={styles.centerContainer}>
+      <View className="flex-1 justify-center items-center bg-blue-300 dark:bg-slate-900">
         <ActivityIndicator size="large" color="#1E3A8A" />
-        <Text style={styles.loadingText}>Loading calming tracks...</Text>
+        <Text className="mt-2.5 text-base text-blue-900 dark:text-sky-300 font-semibold">
+          Loading calming tracks...
+        </Text>
       </View>
     );
   }
@@ -216,287 +210,155 @@ export default function CalmingMusicScreen({
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   return (
-    <View style={styles.container}>
-      {/* FIXED: pointerEvents="none" makes sure background fills do not hijack touches on header elements */}
-      <View style={styles.gradientTop} pointerEvents="none" />
-      <View style={styles.gradientBottom} pointerEvents="none" />
+    <View className="flex-1 bg-blue-300 dark:bg-slate-900">
+      {/* Dynamic Theme Gradients */}
+      <View
+        pointerEvents="none"
+        className="absolute top-0 left-0 right-0 h-[55%] bg-blue-300 dark:bg-slate-900 -z-10"
+      />
+      <View
+        pointerEvents="none"
+        className="absolute bottom-0 left-0 right-0 h-[45%] bg-emerald-200 dark:bg-slate-800 -z-10"
+      />
 
-      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-        <AppHeader 
-          userName={user?.name || "User"} 
-          onMenuPress={onOpenMenu} 
-          onAvatarPress={() => onNavigate && onNavigate("profile" as Page)} 
+      <SafeAreaView className="flex-1" edges={["top", "bottom"]}>
+        <AppHeader
+          userName={user?.name || "User"}
+          onMenuPress={onOpenMenu}
+          onAvatarPress={() => onNavigate && onNavigate("profile" as Page)}
         />
 
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          
-          <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-            <Text style={styles.backText}>← Back</Text>
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 48, alignItems: "center" }}
+          showsVerticalScrollIndicator={false}
+        >
+          <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="self-start my-2">
+            <Text className="text-blue-900 dark:text-sky-300 font-medium text-sm">← Back</Text>
           </TouchableOpacity>
 
-          <Text style={styles.headerTitle}>Take a moment</Text>
-          <Text style={styles.subtitle}>Calming audio experience</Text>
+          <Text className="text-3xl font-semibold text-blue-900 dark:text-sky-100 text-center mt-2">
+            Take a moment
+          </Text>
+          <Text className="text-base text-slate-600 dark:text-slate-300 mt-2 mb-7 text-center">
+            Calming audio experience
+          </Text>
 
           {currentTrack ? (
             <>
               {/* Central Album Artwork */}
-              <View style={[
-                styles.artContainer, 
-                { backgroundColor: COLOR_PALETTES[trackIndex % COLOR_PALETTES.length][0] }
-              ]}>
+              <View
+                className="rounded-3xl justify-center items-center shadow-lg mb-5"
+                style={{
+                  width: width * 0.55,
+                  height: width * 0.55,
+                  backgroundColor: COLOR_PALETTES[trackIndex % COLOR_PALETTES.length][0],
+                }}
+              >
                 <Ionicons name="musical-notes-sharp" size={100} color="#FFFFFF" />
               </View>
 
               {/* Title & Artist */}
-              <Text style={styles.trackTitle}>{currentTrack.title}</Text>
-              <Text style={styles.artistText}>{currentTrack.artist}</Text>
+              <Text className="text-2xl font-bold text-slate-800 dark:text-slate-100 text-center">
+                {currentTrack.title}
+              </Text>
+              <Text className="text-sm text-slate-600 dark:text-slate-300 mt-2 mb-5">
+                {currentTrack.artist}
+              </Text>
 
-              {/* Custom Non-Crashing Interactive Seek Bar */}
-              <View style={styles.progressContainer}>
-                <TouchableOpacity 
-                  activeOpacity={1} 
+              {/* Interactive Seek Bar */}
+              <View className="w-full px-2 mb-6">
+                <TouchableOpacity
+                  activeOpacity={1}
                   onPress={handleProgressBarPress}
-                  style={styles.progressBarWrapper}
+                  className="w-full h-8 justify-center"
                 >
-                  <View ref={progressBarRef} style={styles.progressBarBackground}>
-                    <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
-                    <View style={[styles.progressBarThumb, { left: `${progressPercent}%` }]} />
+                  <View
+                    ref={progressBarRef}
+                    className="w-full h-1.5 bg-blue-900/20 dark:bg-sky-200/20 rounded-full relative"
+                  >
+                    <View
+                      className="h-full bg-blue-900 dark:bg-sky-400 rounded-full"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                    <View
+                      className="absolute w-3.5 h-3.5 rounded-full bg-blue-900 dark:bg-sky-400 -top-1 -ml-1.5"
+                      style={{ left: `${progressPercent}%` }}
+                    />
                   </View>
                 </TouchableOpacity>
-                <View style={styles.timeRow}>
-                  <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
-                  <Text style={styles.timeText}>{formatTime(duration)}</Text>
+
+                <View className="flex-row justify-between mt-1">
+                  <Text className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    {formatTime(currentTime)}
+                  </Text>
+                  <Text className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    {formatTime(duration)}
+                  </Text>
                 </View>
               </View>
 
               {/* Navigation Media Controls */}
-              <View style={styles.controlsRow}>
-                <TouchableOpacity onPress={handlePrevious} style={styles.controlButton}>
+              <View className="flex-row items-center justify-center gap-6 mb-8">
+                <TouchableOpacity
+                  onPress={handlePrevious}
+                  activeOpacity={0.8}
+                  className="w-15 h-15 rounded-xl bg-gray-500 dark:bg-slate-700 justify-center items-center border border-gray-400 dark:border-slate-600 shadow-md"
+                >
                   <Ionicons name="play-back-sharp" size={28} color="#FFFFFF" />
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={handlePlayPause} style={styles.controlButton}>
-                  <Ionicons name={status?.playing ? "pause-sharp" : "play-sharp"} size={32} color="#FFFFFF" />
+                <TouchableOpacity
+                  onPress={handlePlayPause}
+                  activeOpacity={0.8}
+                  className="w-15 h-15 rounded-xl bg-gray-500 dark:bg-slate-700 justify-center items-center border border-gray-400 dark:border-slate-600 shadow-md"
+                >
+                  <Ionicons
+                    name={status?.playing ? "pause-sharp" : "play-sharp"}
+                    size={32}
+                    color="#FFFFFF"
+                  />
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={handleNext} style={styles.controlButton}>
+                <TouchableOpacity
+                  onPress={handleNext}
+                  activeOpacity={0.8}
+                  className="w-15 h-15 rounded-xl bg-gray-500 dark:bg-slate-700 justify-center items-center border border-gray-400 dark:border-slate-600 shadow-md"
+                >
                   <Ionicons name="play-forward-sharp" size={28} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
 
               {/* Bottom Quick-Select Grid */}
-              <View style={styles.trackGrid}>
-                {tracks.map((track, i) => (
-                  <TouchableOpacity 
-                    key={track.id} 
-                    onPress={() => selectTrackDirectly(i)} 
-                    activeOpacity={0.8} 
-                    style={[
-                      styles.trackTile, 
-                      { backgroundColor: COLOR_PALETTES[i % COLOR_PALETTES.length][0] },
-                      i === trackIndex && styles.trackTileSelected
-                    ]}
-                  >
-                    <Text style={styles.trackTileText}>{track.title}</Text>
-                  </TouchableOpacity>
-                ))}
+              <View className="flex-row flex-wrap justify-between w-full">
+                {tracks.map((track, i) => {
+                  const isSelected = i === trackIndex;
+                  return (
+                    <TouchableOpacity
+                      key={track.id}
+                      onPress={() => selectTrackDirectly(i)}
+                      activeOpacity={0.8}
+                      className={`w-[48%] py-6 px-3 rounded-2xl mb-4 items-center justify-center elevation-3 ${
+                        isSelected ? "border-2 border-white" : ""
+                      }`}
+                      style={{
+                        backgroundColor: COLOR_PALETTES[i % COLOR_PALETTES.length][0],
+                      }}
+                    >
+                      <Text className="text-white font-semibold text-sm text-center">
+                        {track.title}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </>
           ) : (
-            <Text style={styles.emptyText}>No calming music tracks found.</Text>
+            <Text className="text-center mt-10 text-slate-600 dark:text-slate-300 text-base">
+              No calming music tracks found.
+            </Text>
           )}
-
         </ScrollView>
       </SafeAreaView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#93C5FD",
-  },
-  safeArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingBottom: 48,
-    alignItems: "center",
-  },
-  gradientTop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: "55%",
-    backgroundColor: "#93C5FD", 
-    zIndex: -1,
-  },
-  gradientBottom: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: "45%",
-    backgroundColor: "#A7F3D0", 
-    zIndex: -1,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "#93C5FD",
-  },
-  loadingText: {
-    marginTop: 10,
-    fontSize: 16,
-    color: "#1E3A8A",
-    fontWeight: "600",
-  },
-  backButton: {
-    alignSelf: "flex-start",
-    marginBottom: 8,
-    marginTop: 8,
-  },
-  backText: {
-    color: "#1E3A8A",
-    fontWeight: "500",
-    fontSize: 14,
-  },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: "600",
-    color: "#1E3A8A",
-    textAlign: "center",
-    marginTop: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: "#4a5a6a",
-    marginTop: 8,
-    marginBottom: 28,
-    textAlign: "center",
-  },
-  artContainer: {
-    width: width * 0.55,
-    height: width * 0.55,
-    borderRadius: 24,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 5,
-    marginBottom: 20,
-  },
-  trackTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: "#1E293B",
-    textAlign: "center",
-  },
-  artistText: {
-    fontSize: 15,
-    color: "#4a5a6a",
-    marginTop: 8,
-    marginBottom: 20,
-  },
-  progressContainer: {
-    width: "100%",
-    paddingHorizontal: 8,
-    marginBottom: 24,
-  },
-  progressBarWrapper: {
-    width: "100%",
-    height: 30,
-    justifyContent: "center",
-  },
-  progressBarBackground: {
-    width: "100%",
-    height: 6,
-    backgroundColor: "rgba(30, 58, 138, 0.2)",
-    borderRadius: 3,
-    position: "relative",
-  },
-  progressBarFill: {
-    height: "100%",
-    backgroundColor: "#1E3A8A",
-    borderRadius: 3,
-  },
-  progressBarThumb: {
-    position: "absolute",
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: "#1E3A8A",
-    top: -4,
-    marginLeft: -7,
-  },
-  timeRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 4,
-  },
-  timeText: {
-    fontSize: 12,
-    color: "#4a5a6a",
-    fontWeight: "500",
-  },
-  controlsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 24,
-    marginBottom: 32,
-  },
-  controlButton: {
-    width: 60,
-    height: 60,
-    borderRadius: 14,
-    backgroundColor: "#6B7280",
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#9CA3AF",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  trackGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    width: "100%",
-  },
-  trackTile: {
-    width: "48%",
-    paddingVertical: 24,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    marginBottom: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 3,
-  },
-  trackTileSelected: {
-    borderWidth: 3,
-    borderColor: "#FFFFFF",
-  },
-  trackTileText: {
-    color: "#ffffff",
-    fontWeight: "600",
-    fontSize: 14,
-    textAlign: "center",
-  },
-  emptyText: {
-    textAlign: "center",
-    marginTop: 40,
-    color: "#4a5a6a",
-    fontSize: 16,
-  },
-});

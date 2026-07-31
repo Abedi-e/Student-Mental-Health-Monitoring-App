@@ -1,15 +1,18 @@
-import React, { useState, useEffect } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, KeyboardAvoidingView, Platform, StyleSheet, Alert } from "react-native";
+import React, { useState, useEffect, useRef } from "react";
 import * as SplashScreen from "expo-splash-screen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { View, ScrollView, Platform, Alert, AppState, AppStateStatus, PanResponder, ActivityIndicator } from "react-native";
+import { SafeAreaView, SafeAreaProvider } from "react-native-safe-area-context";
+import "react-native-get-random-values";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { NavigationContainer } from "@react-navigation/native";
 
 // Context
 import { ThemeProvider, useTheme } from "./src/context/ThemeContext";
 
-// Relative path imports going into your src folder
-import "./global.css"; // Must be imported at the top of your app entry point
+// Relative path imports
+import "./global.css";
 import LandingScreen from "./src/LandingScreen";
 import WelcomeScreen from "./src/WelcomeScreen";
 import AuthScreens from "./src/AuthScreens";
@@ -34,6 +37,7 @@ import WellnessResourcesScreen from "./src/WellnessResourcesScreen";
 import AboutAppScreen from "./src/AboutAppScreen";
 import FloatingActionMenu from "./src/FloatingActionMenu";
 import StaffSideMenu from "./src/StaffSideMenu";
+import JournalScreen from "./src/JournalScreen";
 import CounsellorDashboardScreen from "./src/CounsellorDashboardScreen";
 import CounsellorStudentListScreen from "./src/CounsellorStudentListScreen";
 import CounsellorStudentInsightsScreen from "./src/CounsellorStudentInsightsScreen";
@@ -42,29 +46,78 @@ import CounsellorAppointmentsScreen from "./src/CounsellorAppointmentsScreen";
 import AdminDashboardScreen from "./src/AdminDashboardScreen";
 import AdminPendingCounsellorsScreen from "./src/AdminPendingCounsellorsScreen";
 import { Page, UserProfile, DEFAULT_STATS } from "./src/types";
-import { fetchMe, logoutLocal, registerAnonymous, ApiUser, ApiCounsellor, clearTokens } from "./src/api";
+import { fetchMe, logoutLocal, registerAnonymous, ApiUser, ApiCounsellor } from "./src/api";
 
-// Prevent splash screen from hiding automatically while we check auth session
-try {
-  SplashScreen.preventAutoHideAsync().catch(() => {});
-} catch (e) {
-  console.warn("Native splash screen initialization skipped:", e);
+// Keep native splash active until prepareApp finishes
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+
+function useIdleTimer({ onTimeout, enabled = true }: { onTimeout: () => void; enabled?: boolean }) {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
+  const resetTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+    }
+    if (enabled) {
+      timerRef.current = setTimeout(() => {
+        onTimeout();
+      }, IDLE_TIMEOUT_MS);
+    }
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponderCapture: () => {
+        resetTimer();
+        return false;
+      },
+      onMoveShouldSetPanResponderCapture: () => {
+        resetTimer();
+        return false;
+      },
+    })
+  ).current;
+
+  useEffect(() => {
+    resetTimer();
+
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      if (
+        appStateRef.current.match(/inactive|background/) &&
+        nextAppState === "active"
+      ) {
+        resetTimer();
+      }
+      appStateRef.current = nextAppState;
+    });
+
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      subscription.remove();
+    };
+  }, [enabled]);
+
+  return { panHandlers: panResponder.panHandlers, resetTimer };
 }
 
-function homePageForRole(role: string): Page {
+function homePageForRole(role?: string): Page {
   if (role === "counsellor") return "counsellorDashboard";
   if (role === "admin") return "adminDashboard";
   return "dashboard";
 }
 
-// Wrapper for Root Providers
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <MainAppWithStatusBar />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <NavigationContainer>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <MainAppWithStatusBar />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </NavigationContainer>
   );
 }
 
@@ -72,10 +125,10 @@ function MainAppWithStatusBar() {
   const { colorScheme } = useTheme();
 
   return (
-    <>
+    <View className={`flex-1 ${colorScheme === "dark" ? "dark bg-slate-900" : "bg-gray-100"}`}>
       <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
       <MainAppFlow />
-    </>
+    </View>
   );
 }
 
@@ -86,7 +139,6 @@ function MainAppFlow() {
   const [selectedCounsellor, setSelectedCounsellor] = useState<ApiCounsellor | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<ApiUser | null>(null);
   
-  // Parameterized tracking for questionnaire state initialization
   const [activeAssessmentTitle, setActiveAssessmentTitle] = useState<"PSS-10" | "DASS-21">("PSS-10");
 
   const [userProfile, setUserProfile] = useState<UserProfile>({
@@ -95,36 +147,65 @@ function MainAppFlow() {
     role: "UEAB Student",
     stats: DEFAULT_STATS,
   });
+
   const [checkingSession, setCheckingSession] = useState(true);
 
+  const isAuthPage = page === "landing" || page === "welcome" || page === "login" || page === "register";
+
+  const handleIdleTimeout = () => {
+    handleLogout();
+    Alert.alert(
+      "Session Expired",
+      "You have been logged out due to 10 minutes of inactivity."
+    );
+  };
+
+  const { panHandlers } = useIdleTimer({
+    onTimeout: handleIdleTimeout,
+    enabled: !isAuthPage,
+  });
+
   useEffect(() => {
+    let isMounted = true;
+
     async function prepareApp() {
       try {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        const fetchPromise = fetchMe();
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("Session check timed out")), 2500)
+        );
 
-        const user = await fetchMe();
-        setUserProfile({
-          name: user.full_name,
-          isAnonymous: user.is_anonymous_mode,
-          role: user.role,
-          id: user.id,
-          counsellorApprovalStatus: user.counsellor_approval_status,
-          stats: DEFAULT_STATS,
-        });
-        setPage(homePageForRole(user.role));
+        const user = (await Promise.race([fetchPromise, timeoutPromise])) as ApiUser;
+
+        if (isMounted) {
+          setUserProfile({
+            name: user.full_name,
+            isAnonymous: user.is_anonymous_mode,
+            role: user.role,
+            id: user.id,
+            counsellorApprovalStatus: user.counsellor_approval_status,
+            stats: DEFAULT_STATS,
+          });
+          setPage(homePageForRole(user.role));
+        }
       } catch (error) {
-        console.log("No active session found:", error);
+        console.log("Session check skipped or unreachable backend:", error);
+        if (isMounted) {
+          setPage("landing");
+        }
       } finally {
-        setCheckingSession(false);
-        try {
-          await SplashScreen.hideAsync();
-        } catch (splashError) {
-          console.warn("Failed to hide splash screen natively:", splashError);
+        if (isMounted) {
+          setCheckingSession(false);
+          await SplashScreen.hideAsync().catch(() => {});
         }
       }
     }
 
     prepareApp();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const goTo = (target: Page, assessmentTitleParam?: "PSS-10" | "DASS-21") => {
@@ -140,7 +221,7 @@ function MainAppFlow() {
     setMenuVisible(false);
     setHistory((h) => {
       if (h.length === 0) {
-        setPage("dashboard");
+        setPage(homePageForRole(userProfile.role));
         return h;
       }
       const previous = h[h.length - 1];
@@ -228,7 +309,11 @@ function MainAppFlow() {
   };
 
   if (checkingSession) {
-    return null;
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }} className="bg-gray-100 dark:bg-slate-900">
+        <ActivityIndicator size="large" color="#0284c7" />
+      </View>
+    );
   }
 
   if (page === "landing") {
@@ -315,15 +400,49 @@ function MainAppFlow() {
   }
 
   if (page === "counsellorChat") {
-    screenContent = (
-      <CounsellorChatScreen
-        user={userProfile}
-        counsellor={selectedCounsellor}
-        onOpenMenu={() => setMenuVisible(true)}
-        onNavigate={goTo}
-        onBack={goBack}
-      />
-    );
+    if (userProfile.role === "counsellor" || selectedStudent) {
+      screenContent = (
+        <CounsellorChatScreen
+          user={userProfile}
+          selectedStudent={selectedStudent}
+          onOpenMenu={() => setMenuVisible(true)}
+          onNavigate={goTo}
+          onBack={() => {
+            if (selectedStudent) {
+              setPage("counsellorStudentInsights");
+            } else {
+              setPage(homePageForRole(userProfile.role));
+            }
+          }}
+        />
+      );
+    } else if (!selectedCounsellor) {
+      screenContent = (
+        <CounsellorListScreen
+          user={userProfile}
+          onOpenMenu={() => setMenuVisible(true)}
+          onNavigate={goTo}
+          onBack={goBack}
+          onSelectCounsellor={(counsellor: ApiCounsellor) => {
+            setSelectedCounsellor(counsellor);
+            goTo("counsellorChat");
+          }}
+        />
+      );
+    } else {
+      screenContent = (
+        <CounsellorChatScreen
+          user={userProfile}
+          counsellor={selectedCounsellor}
+          onOpenMenu={() => setMenuVisible(true)}
+          onNavigate={goTo}
+          onBack={() => {
+            setSelectedCounsellor(null);
+            goBack();
+          }}
+        />
+      );
+    }
   }
 
   if (page === "bookAppointment") {
@@ -334,6 +453,17 @@ function MainAppFlow() {
         onOpenMenu={() => setMenuVisible(true)} 
         onNavigate={goTo} 
         onBack={goBack} 
+      />
+    );
+  }
+
+  if (page === "journal") {
+    screenContent = (
+      <JournalScreen
+        user={userProfile}
+        onOpenMenu={() => setMenuVisible(true)}
+        onNavigate={goTo}
+        onBack={goBack}
       />
     );
   }
@@ -441,7 +571,7 @@ function MainAppFlow() {
   if (screenContent) {
     const isStaff = userProfile.role === "counsellor" || userProfile.role === "admin";
     return (
-      <>
+      <View style={{ flex: 1 }} {...panHandlers}>
         {screenContent}
         {isStaff ? (
           <StaffSideMenu visible={menuVisible} user={userProfile} onClose={() => setMenuVisible(false)} onNavigate={goTo} onLogout={handleLogout} />
@@ -456,18 +586,18 @@ function MainAppFlow() {
             />
           </>
         )}
-      </>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.flexContainer}>
-        <View style={styles.headerBar}>
+    <SafeAreaView className="flex-1 bg-gray-100 dark:bg-slate-900">
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <View className="w-full px-5 flex-row items-center justify-start h-14 z-10">
           {page !== "welcome" && <AnimatedBackButton onPress={() => setPage("welcome")} />}
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {page === "welcome" && (
             <WelcomeScreen
               onNavigate={(target) => {
@@ -492,27 +622,3 @@ function MainAppFlow() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#ECECEC",
-  },
-  flexContainer: {
-    flex: 1,
-  },
-  headerBar: {
-    width: "100%",
-    paddingHorizontal: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    height: 56, 
-    zIndex: 10, 
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "center", // Correct React Native property
-    paddingBottom: 40,
-  },
-});

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView, SafeAreaView, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
 import { fetchMyAppointmentsAsCounsellor, ApiAppointment } from "./api";
@@ -11,9 +12,18 @@ interface CounsellorAppointmentsScreenProps {
   onBack: () => void;
 }
 
-const STATUS_COLORS: Record<string, string> = { upcoming: "#5dade2", completed: "#22c55e", cancelled: "#9ca3af" };
+const STATUS_CLASSES: Record<string, string> = {
+  upcoming: "text-sky-500 dark:text-sky-400",
+  completed: "text-emerald-500 dark:text-emerald-400",
+  cancelled: "text-slate-400 dark:text-slate-500",
+};
 
-export default function CounsellorAppointmentsScreen({ user, onOpenMenu, onNavigate, onBack }: CounsellorAppointmentsScreenProps) {
+export default function CounsellorAppointmentsScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+}: CounsellorAppointmentsScreenProps) {
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,48 +42,75 @@ export default function CounsellorAppointmentsScreen({ user, onOpenMenu, onNavig
   }, []);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {}} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>My Appointments</Text>
+    <SafeAreaView className="flex-1 bg-slate-200 dark:bg-slate-900" edges={["top", "bottom"]}>
+      <AppHeader
+        userName={user.name}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => onNavigate("profile")}
+      />
 
-        {loading && <ActivityIndicator color="#5dade2" style={{ marginTop: 24 }} />}
-        {!loading && error && <Text style={styles.errorText}>{error}</Text>}
-        {!loading && !error && appointments.length === 0 && <Text style={styles.emptyText}>No appointments booked with you yet.</Text>}
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2 self-start">
+          <Text className="text-slate-600 dark:text-sky-300 font-medium text-sm">← Back</Text>
+        </TouchableOpacity>
+
+        <Text className="text-2xl font-bold text-sky-950 dark:text-sky-100 text-center mt-2 mb-5">
+          My Appointments
+        </Text>
+
+        {loading && <ActivityIndicator color="#38bdf8" className="mt-6" size="large" />}
+
+        {!loading && error && (
+          <Text className="text-red-500 dark:text-red-400 text-sm text-center mt-6">
+            {error}
+          </Text>
+        )}
+
+        {!loading && !error && appointments.length === 0 && (
+          <Text className="text-slate-500 dark:text-slate-400 text-xs text-center mt-6">
+            No appointments booked with you yet.
+          </Text>
+        )}
 
         {!loading &&
           !error &&
-          appointments.map((a) => (
-            <View key={a.id} style={styles.card}>
-              <Text style={styles.studentName}>{a.student_name}</Text>
-              <Text style={styles.dateTime}>
-                {new Date(a.appointment_date).toLocaleDateString()} ·{" "}
-                {new Date(a.appointment_date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-              </Text>
-              <Text style={[styles.status, { color: STATUS_COLORS[a.status] || "#4a5a6a" }]}>{a.status}</Text>
-              {!!a.notes && <Text style={styles.notes}>{a.notes}</Text>}
-            </View>
-          ))}
+          appointments.map((a) => {
+            const statusClass = STATUS_CLASSES[a.status] || "text-slate-600 dark:text-slate-400";
+
+            return (
+              <View
+                key={a.id}
+                className="bg-white dark:bg-slate-800 rounded-2xl p-4 mb-3 shadow-sm border border-slate-100 dark:border-slate-700/60"
+              >
+                <Text className="text-sky-950 dark:text-slate-100 font-bold text-base">
+                  {a.student_name}
+                </Text>
+
+                <Text className="text-slate-600 dark:text-slate-300 text-xs mt-1">
+                  {new Date(a.appointment_date).toLocaleDateString()} ·{" "}
+                  {new Date(a.appointment_date).toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </Text>
+
+                <Text className={`text-xs font-semibold mt-1 capitalize ${statusClass}`}>
+                  {a.status}
+                </Text>
+
+                {!!a.notes && (
+                  <Text className="text-slate-500 dark:text-slate-400 text-xs mt-1.5 italic">
+                    {a.notes}
+                  </Text>
+                )}
+              </View>
+            );
+          })}
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginBottom: 8, marginTop: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8, marginBottom: 20 },
-  errorText: { color: "#ef4444", fontSize: 14, textAlign: "center", marginTop: 24 },
-  emptyText: { color: "#8a96a3", fontSize: 13, textAlign: "center", marginTop: 24 },
-  card: { backgroundColor: "#ffffff", borderRadius: 16, padding: 16, marginBottom: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  studentName: { color: "#1b4965", fontWeight: "700", fontSize: 15 },
-  dateTime: { color: "#4a5a6a", fontSize: 13, marginTop: 4 },
-  status: { fontSize: 12, fontWeight: "600", marginTop: 4, textTransform: "capitalize" },
-  notes: { color: "#8a96a3", fontSize: 12, marginTop: 6 },
-});

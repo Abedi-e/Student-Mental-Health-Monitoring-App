@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text } from "react-native";
 
 interface BarChartProps {
   data: { label: string; value: number; color?: string }[];
@@ -14,15 +14,23 @@ export default function BarChart({ data, height = 160, yMax, valueFormatter }: B
   const maxValue = yMax ?? Math.max(1, ...data.map((d) => d.value));
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.barsRow, { height }]}>
+    <View className="py-2 w-full">
+      <View style={{ height }} className="flex-row items-end justify-around gap-2">
         {data.map((d, i) => {
           const barHeight = Math.max(2, (d.value / maxValue) * (height - 28));
           return (
-            <View key={i} style={styles.barColumn}>
-              <Text style={styles.valueLabel}>{valueFormatter ? valueFormatter(d.value) : d.value}</Text>
-              <View style={[styles.bar, { height: barHeight, backgroundColor: d.color || DEFAULT_COLOR }]} />
-              <Text style={styles.barLabel} numberOfLines={2}>
+            <View key={i} className="items-center flex-1">
+              <Text className="text-[11px] font-semibold text-sky-950 dark:text-sky-200 mb-1">
+                {valueFormatter ? valueFormatter(d.value) : d.value}
+              </Text>
+              <View
+                style={{ height: barHeight, backgroundColor: d.color || DEFAULT_COLOR }}
+                className="w-[70%] rounded min-h-[2px]"
+              />
+              <Text
+                className="text-[10px] text-slate-600 dark:text-slate-400 mt-1.5 text-center"
+                numberOfLines={2}
+              >
                 {d.label}
               </Text>
             </View>
@@ -32,12 +40,3 @@ export default function BarChart({ data, height = 160, yMax, valueFormatter }: B
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { paddingVertical: 8 },
-  barsRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-around", gap: 8 },
-  barColumn: { alignItems: "center", flex: 1 },
-  valueLabel: { color: "#1b4965", fontSize: 11, fontWeight: "600", marginBottom: 4 },
-  bar: { width: "70%", borderRadius: 4, minHeight: 2 },
-  barLabel: { color: "#4a5a6a", fontSize: 10, marginTop: 6, textAlign: "center" },
-});

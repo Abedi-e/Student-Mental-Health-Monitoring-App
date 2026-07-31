@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView, SafeAreaView, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import AppHeader from "./AppHeader";
 import BarChart from "./BarChart";
 import StatCard from "./StatCard";
@@ -17,7 +24,12 @@ function round1(n: number | null): number {
   return n === null ? 0 : Math.round(n * 10) / 10;
 }
 
-export default function CounsellorCampusInsightsScreen({ user, onOpenMenu, onNavigate, onBack }: CounsellorCampusInsightsScreenProps) {
+export default function CounsellorCampusInsightsScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+}: CounsellorCampusInsightsScreenProps) {
   const [data, setData] = useState<ApiCampusInsights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,47 +51,115 @@ export default function CounsellorCampusInsightsScreen({ user, onOpenMenu, onNav
   const namedRow = data?.screening_by_anonymity.find((r) => !r.user__is_anonymous_mode);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {}} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>Campus Insights</Text>
-        <Text style={styles.subtitle}>Aggregate trends across the whole student body -- no individual is identifiable here.</Text>
+    <SafeAreaView className="flex-1 bg-slate-200 dark:bg-slate-900" edges={["top", "bottom"]}>
+      <AppHeader
+        userName={user.name}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => onNavigate("profile")}
+      />
 
-        {loading && <ActivityIndicator color="#5dade2" style={{ marginTop: 24 }} />}
-        {!loading && error && <Text style={styles.errorText}>{error}</Text>}
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2 self-start">
+          <Text className="text-slate-600 dark:text-sky-300 font-medium text-sm">← Back</Text>
+        </TouchableOpacity>
+
+        <Text className="text-2xl font-bold text-sky-950 dark:text-sky-100 text-center mt-2">
+          Campus Insights
+        </Text>
+
+        <Text className="text-xs text-slate-600 dark:text-slate-400 text-center mt-2 mb-4 leading-relaxed">
+          Aggregate trends across the whole student body -- no individual is identifiable here.
+        </Text>
+
+        {loading && <ActivityIndicator color="#38bdf8" className="mt-6" size="large" />}
+
+        {!loading && error && (
+          <Text className="text-red-500 dark:text-red-400 text-sm text-center mt-6">
+            {error}
+          </Text>
+        )}
 
         {!loading && data && (
           <>
-            <Text style={styles.sectionTitle}>Campus DASS-21 Averages</Text>
-            <View style={styles.chartCard}>
+            <Text className="text-base font-bold text-sky-950 dark:text-sky-100 mt-5 mb-2.5">
+              Campus DASS-21 Averages
+            </Text>
+
+            <View className="bg-white dark:bg-slate-800 rounded-2xl p-3 shadow-sm border border-slate-100 dark:border-slate-700/60">
               <BarChart
                 data={[
-                  { label: "Depression", value: round1(data.dass21_campus_averages.depression_avg), color: "#5dade2" },
-                  { label: "Anxiety", value: round1(data.dass21_campus_averages.anxiety_avg), color: "#f0a830" },
-                  { label: "Stress", value: round1(data.dass21_campus_averages.stress_avg), color: "#ef4444" },
+                  {
+                    label: "Depression",
+                    value: round1(data.dass21_campus_averages.depression_avg),
+                    color: "#0284c7",
+                  },
+                  {
+                    label: "Anxiety",
+                    value: round1(data.dass21_campus_averages.anxiety_avg),
+                    color: "#f59e0b",
+                  },
+                  {
+                    label: "Stress",
+                    value: round1(data.dass21_campus_averages.stress_avg),
+                    color: "#ef4444",
+                  },
                 ]}
                 yMax={42}
               />
             </View>
 
-            <Text style={styles.sectionTitle}>Screening: Anonymous vs Named</Text>
-            <Text style={styles.helperText}>Helps spot if students seeking help anonymously are presenting higher distress.</Text>
-            <View style={styles.statRow}>
-              <StatCard label="Anonymous submissions" value={anonRow?.submission_count ?? 0} sublabel={`avg stress ${round1(anonRow?.avg_stress ?? null)}`} />
-              <StatCard label="Named submissions" value={namedRow?.submission_count ?? 0} sublabel={`avg stress ${round1(namedRow?.avg_stress ?? null)}`} />
+            <Text className="text-base font-bold text-sky-950 dark:text-sky-100 mt-5">
+              Screening: Anonymous vs Named
+            </Text>
+
+            <Text className="text-xs text-slate-500 dark:text-slate-400 mb-2.5 leading-tight">
+              Helps spot if students seeking help anonymously are presenting higher distress.
+            </Text>
+
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <StatCard
+                  label="Anonymous submissions"
+                  value={anonRow?.submission_count ?? 0}
+                  sublabel={`avg stress ${round1(anonRow?.avg_stress ?? null)}`}
+                />
+              </View>
+              <View className="flex-1">
+                <StatCard
+                  label="Named submissions"
+                  value={namedRow?.submission_count ?? 0}
+                  sublabel={`avg stress ${round1(namedRow?.avg_stress ?? null)}`}
+                />
+              </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Most-Viewed Resources</Text>
+            <Text className="text-base font-bold text-sky-950 dark:text-sky-100 mt-5 mb-2.5">
+              Most-Viewed Resources
+            </Text>
+
             {data.top_resources.length === 0 ? (
-              <Text style={styles.emptyText}>No resource views logged yet.</Text>
+              <Text className="text-slate-500 dark:text-slate-400 text-xs">
+                No resource views logged yet.
+              </Text>
             ) : (
               data.top_resources.map((r) => (
-                <View key={r.content__title} style={styles.resourceRow}>
-                  <Text style={styles.resourceTitle}>{r.content__title}</Text>
-                  <Text style={styles.resourceCount}>{r.view_count} views</Text>
+                <View
+                  key={r.content__title}
+                  className="flex-row justify-between items-center bg-white dark:bg-slate-800 rounded-xl px-4 py-3 mb-2 shadow-sm border border-slate-100 dark:border-slate-700/60"
+                >
+                  <Text
+                    className="text-sky-950 dark:text-slate-100 font-semibold text-xs flex-1 mr-2"
+                    numberOfLines={2}
+                  >
+                    {r.content__title}
+                  </Text>
+                  <Text className="text-sky-600 dark:text-sky-400 font-semibold text-xs">
+                    {r.view_count} views
+                  </Text>
                 </View>
               ))
             )}
@@ -89,22 +169,3 @@ export default function CounsellorCampusInsightsScreen({ user, onOpenMenu, onNav
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginBottom: 8, marginTop: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 13, textAlign: "center", marginTop: 8, marginBottom: 16, lineHeight: 18 },
-  sectionTitle: { color: "#1b4965", fontWeight: "700", fontSize: 16, marginTop: 20, marginBottom: 10 },
-  helperText: { color: "#8a96a3", fontSize: 12, marginBottom: 10, lineHeight: 16 },
-  errorText: { color: "#ef4444", fontSize: 14, textAlign: "center", marginTop: 24 },
-  emptyText: { color: "#8a96a3", fontSize: 13 },
-  chartCard: { backgroundColor: "#ffffff", borderRadius: 16, padding: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  statRow: { flexDirection: "row", gap: 12 },
-  resourceRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: "#ffffff", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 8, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
-  resourceTitle: { color: "#1b4965", fontWeight: "600", fontSize: 13, flex: 1, marginRight: 8 },
-  resourceCount: { color: "#5dade2", fontWeight: "600", fontSize: 12 },
-});

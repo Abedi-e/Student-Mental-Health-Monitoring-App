@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
@@ -14,7 +15,13 @@ interface RelaxationSessionScreenProps {
 
 const DURATION_MINUTES = 10;
 
-export default function RelaxationSessionScreen({ user, onOpenMenu, onNavigate, onBack, onSessionComplete }: RelaxationSessionScreenProps) {
+export default function RelaxationSessionScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+  onSessionComplete,
+}: RelaxationSessionScreenProps) {
   const [running, setRunning] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(DURATION_MINUTES * 60);
 
@@ -37,54 +44,104 @@ export default function RelaxationSessionScreen({ user, onOpenMenu, onNavigate, 
 
   const handlePause = () => setRunning(false);
 
+  const handleReset = () => {
+    setRunning(false);
+    setSecondsLeft(DURATION_MINUTES * 60);
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+    <SafeAreaView
+      className="flex-1 bg-slate-100 dark:bg-slate-900"
+      edges={["top", "bottom"]}
+    >
+      <AppHeader
+        userName={user.name}
+        onMenuPress={onOpenMenu}
+        onAvatarPress={() => onNavigate("profile")}
+      />
+
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Back Button */}
+        <TouchableOpacity
+          onPress={onBack}
+          activeOpacity={0.7}
+          className="my-2 self-start py-1"
+        >
+          <Text className="text-slate-600 dark:text-sky-300 font-medium text-sm">
+            ← Back
+          </Text>
         </TouchableOpacity>
 
-        <LinearGradient colors={["#5b7fc4", "#2e4a8f"]} style={styles.iconCard}>
-          <Text style={styles.iconEmoji}>🧘</Text>
+        {/* Hero Visual Badge */}
+        <LinearGradient
+          colors={["#5b7fc4", "#2e4a8f"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          className="w-28 h-28 rounded-3xl items-center justify-center self-center my-6 shadow-md dark:opacity-90"
+        >
+          <Text className="text-5xl">🧘</Text>
         </LinearGradient>
 
-        <Text style={styles.title}>Guided relaxation</Text>
-        <Text style={styles.subtitle}>Follow a guided session to relax your mind and body.</Text>
+        {/* Header Titles */}
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center">
+          Guided relaxation
+        </Text>
+        <Text className="text-slate-600 dark:text-slate-300 text-sm text-center mt-2 mb-6 leading-5">
+          Follow a guided session to relax your mind and body.
+        </Text>
 
-        <View style={styles.durationCard}>
-          <Text style={styles.durationLabel}>⏱ Duration</Text>
-          <Text style={styles.durationValue}>{running ? formatTime(secondsLeft) : `${DURATION_MINUTES} Minutes`}</Text>
+        {/* Duration / Timer Display Card */}
+        <View className="bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 rounded-2xl px-6 py-5 items-center self-center mb-8 min-w-[200px] shadow-sm">
+          <Text className="text-sky-950 dark:text-sky-200 font-medium text-sm">
+            ⏱ Duration
+          </Text>
+          <Text className="text-sky-950 dark:text-sky-100 font-bold text-3xl mt-1 tracking-wider">
+            {running ? formatTime(secondsLeft) : `${DURATION_MINUTES}:00`}
+          </Text>
         </View>
 
-        <TouchableOpacity onPress={() => setRunning(true)} activeOpacity={0.85} disabled={running} style={[styles.startButton, running && styles.startButtonDisabled]}>
-          <Text style={styles.startText}>{running ? "Session in progress..." : "Start Session"}</Text>
-        </TouchableOpacity>
+        {/* Action Controls */}
+        <View className="gap-3">
+          {!running ? (
+            <TouchableOpacity
+              onPress={() => setRunning(true)}
+              activeOpacity={0.85}
+              className="bg-sky-500 hover:bg-sky-600 active:bg-sky-700 rounded-full py-4 items-center shadow-sm"
+            >
+              <Text className="text-white font-semibold text-base">
+                {secondsLeft < DURATION_MINUTES * 60 ? "Resume Session" : "Start Session"}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              onPress={handlePause}
+              activeOpacity={0.85}
+              className="bg-amber-500 active:bg-amber-600 rounded-full py-4 items-center shadow-sm"
+            >
+              <Text className="text-white font-semibold text-base">
+                Pause
+              </Text>
+            </TouchableOpacity>
+          )}
 
-        <TouchableOpacity onPress={handlePause} activeOpacity={0.85} style={styles.pauseButton}>
-          <Text style={styles.pauseText}>Pause</Text>
-        </TouchableOpacity>
+          {/* Reset Action (Shown when paused mid-session) */}
+          {!running && secondsLeft < DURATION_MINUTES * 60 && (
+            <TouchableOpacity
+              onPress={handleReset}
+              activeOpacity={0.7}
+              className="items-center py-2"
+            >
+              <Text className="text-slate-500 dark:text-slate-400 font-medium text-sm">
+                Reset Timer
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#eef7f2" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginBottom: 8, marginTop: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  iconCard: { width: 112, height: 112, borderRadius: 24, alignItems: "center", justifyContent: "center", alignSelf: "center", marginTop: 24, marginBottom: 24 },
-  iconEmoji: { fontSize: 48 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center" },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginTop: 8, marginBottom: 24, lineHeight: 20 },
-  durationCard: { backgroundColor: "#e5e7eb", borderRadius: 16, paddingHorizontal: 24, paddingVertical: 20, alignItems: "center", alignSelf: "center", marginBottom: 24, minWidth: 200 },
-  durationLabel: { color: "#1b4965", fontWeight: "500", fontSize: 16 },
-  durationValue: { color: "#1b4965", fontWeight: "500", fontSize: 16, marginTop: 4 },
-  startButton: { backgroundColor: "#5dade2", borderRadius: 24, paddingVertical: 16, alignItems: "center", marginBottom: 12 },
-  startButtonDisabled: { backgroundColor: "#a9cce3" },
-  startText: { color: "#ffffff", fontWeight: "600", fontSize: 16 },
-  pauseButton: { backgroundColor: "#ffffff", borderRadius: 24, paddingVertical: 16, alignItems: "center", shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  pauseText: { color: "#1b4965", fontWeight: "600", fontSize: 16 },
-});

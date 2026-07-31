@@ -1,14 +1,24 @@
-from django.urls import path
+from django.urls import path, include
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework.routers import DefaultRouter
 
 from . import views
 from .views import (
-    CalmingMusicListView, 
+    CalmingMusicListView,
+    JournalEntryViewSet, 
     WellnessResourceListView, 
-    WellnessResourceDetailView
+    WellnessResourceDetailView,
+    UserSummaryStatsView,
 )
 
+# Initialize router and register viewsets
+router = DefaultRouter()
+router.register(r'journal', JournalEntryViewSet, basename='journal')
+
 urlpatterns = [
+    # Include Router API endpoints (e.g., /journal/)
+    path("", include(router.urls)),
+
     # Auth
     path("register/", views.RegisterView.as_view(), name="register"),
     path("register-anonymous/", views.RegisterAnonymousView.as_view(), name="register-anonymous"),
@@ -27,7 +37,8 @@ urlpatterns = [
 
     # Appointments
     path("appointments/", views.AppointmentListCreateView.as_view(), name="appointment-list-create"),
-    path("appointments/<uuid:pk>/", views.AppointmentDetailView.as_view(), name="appointment-detail"),
+    # Changed <uuid:pk> to <int:pk> to match integer appointment IDs (e.g. /api/appointments/12/)
+    path("appointments/<int:pk>/", views.AppointmentDetailView.as_view(), name="appointment-detail"),
     path(
         "appointments/mine-as-counsellor/",
         views.CounsellorAppointmentsView.as_view(),
@@ -45,7 +56,6 @@ urlpatterns = [
 
     # Standardized assessments (PSS-10 / DASS-21)
     path("assessment-templates/", views.AssessmentTemplateListView.as_view(), name="assessment-template-list"),
-    # ─── FRONTEND ALIAS ALIGNMENT ──────────────────────────────────────────────────
     path("questionnaires/", views.AssessmentTemplateListView.as_view(), name="questionnaire-list"),
     path("assessments/", views.AssessmentSubmissionListCreateView.as_view(), name="assessment-list-create"),
 
@@ -59,11 +69,14 @@ urlpatterns = [
     path("counsellor/campus-insights/", views.CampusInsightsView.as_view(), name="campus-insights"),
     path("admin/dashboard/", views.AdminDashboardView.as_view(), name="admin-dashboard"),
 
-    # New audio and reading resource routes
+    # Audio and reading resource routes
     path('wellness/music/', CalmingMusicListView.as_view(), name='calming-music-list'),
     path('wellness/resources/', WellnessResourceListView.as_view(), name='wellness-resources-list'),
 
-    # Counselor Configurations (Added to match your frontend API calls)
+    # Counselor Configurations
     path('availability-slots/', views.AvailabilitySlotListCreateView.as_view(), name='availability-slots-list-create'),
     path('availability-slots/<int:pk>/', views.AvailabilitySlotDetailView.as_view(), name='availability-slots-detail'),
+
+    # Stats
+    path('users/summary-stats/', UserSummaryStatsView.as_view(), name='user-summary-stats'),
 ]

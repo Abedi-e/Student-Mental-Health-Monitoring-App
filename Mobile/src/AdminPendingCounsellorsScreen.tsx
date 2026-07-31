@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, StyleSheet, ActivityIndicator, Alert } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
 import { fetchPendingCounsellors, approveCounsellor, ApiPendingCounsellor } from "./api";
@@ -47,44 +48,70 @@ export default function AdminPendingCounsellorsScreen({ user, onOpenMenu, onNavi
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView className="flex-1 bg-gray-200 dark:bg-slate-900">
       <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => {}} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+      <ScrollView 
+        className="px-6" 
+        contentContainerStyle={{ paddingBottom: 48 }} 
+        showsVerticalScrollIndicator={false}
+      >
+        <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2">
+          <Text className="text-gray-600 dark:text-slate-400 font-medium text-sm">← Back</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Pending Counsellors</Text>
-        <Text style={styles.subtitle}>New counsellor accounts need your approval before students can book or chat with them.</Text>
 
-        {loading && <ActivityIndicator color="#5dade2" style={{ marginTop: 24 }} />}
-        {!loading && error && <Text style={styles.errorText}>{error}</Text>}
-        {!loading && !error && pending.length === 0 && <Text style={styles.emptyText}>No pending applications right now.</Text>}
+        <Text className="text-cyan-900 dark:text-cyan-200 font-bold text-2xl text-center mt-2">
+          Pending Counsellors
+        </Text>
+        <Text className="text-gray-600 dark:text-slate-400 text-xs text-center mt-2 mb-5 leading-5">
+          New counsellor accounts need your approval before students can book or chat with them.
+        </Text>
+
+        {loading && <ActivityIndicator color="#5dade2" className="mt-6" />}
+        {!loading && error && <Text className="text-red-500 text-sm text-center mt-6">{error}</Text>}
+        {!loading && !error && pending.length === 0 && (
+          <Text className="text-gray-400 dark:text-slate-500 text-xs text-center mt-6">
+            No pending applications right now.
+          </Text>
+        )}
 
         {!loading &&
           !error &&
           pending.map((c) => (
-            <View key={c.id} style={styles.card}>
-              <Text style={styles.name}>{c.user.full_name}</Text>
-              <Text style={styles.email}>{c.user.email}</Text>
-              {!!c.specialization && <Text style={styles.specialization}>{c.specialization}</Text>}
-              {!!c.bio && <Text style={styles.bio}>{c.bio}</Text>}
+            <View key={c.id} className="bg-white dark:bg-slate-800 rounded-2xl p-4 mb-3.5 shadow-sm">
+              <Text className="text-cyan-900 dark:text-cyan-100 font-bold text-base">{c.user.full_name}</Text>
+              <Text className="text-gray-600 dark:text-slate-400 text-xs mt-0.5">{c.user.email}</Text>
+              {!!c.specialization && (
+                <Text className="text-sky-500 dark:text-sky-400 font-semibold text-xs mt-2">
+                  {c.specialization}
+                </Text>
+              )}
+              {!!c.bio && (
+                <Text className="text-gray-600 dark:text-slate-300 text-xs mt-1.5 leading-5">
+                  {c.bio}
+                </Text>
+              )}
 
-              <View style={styles.buttonRow}>
+              <View className="flex-row gap-2.5 mt-3.5">
                 <TouchableOpacity
                   onPress={() => handleDecision(c, false)}
                   activeOpacity={0.7}
                   disabled={actingOnId === c.id}
-                  style={styles.rejectButton}
+                  className="flex-1 py-3 rounded-xl bg-red-100 dark:bg-red-950/60 items-center"
                 >
-                  <Text style={styles.rejectText}>Reject</Text>
+                  <Text className="text-red-500 dark:text-red-400 font-semibold text-sm">Reject</Text>
                 </TouchableOpacity>
+
                 <TouchableOpacity
                   onPress={() => handleDecision(c, true)}
                   activeOpacity={0.7}
                   disabled={actingOnId === c.id}
-                  style={styles.approveButton}
+                  className="flex-1 py-3 rounded-xl bg-green-500 dark:bg-green-600 items-center"
                 >
-                  {actingOnId === c.id ? <ActivityIndicator color="#ffffff" size="small" /> : <Text style={styles.approveText}>Approve</Text>}
+                  {actingOnId === c.id ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Text className="text-white font-semibold text-sm">Approve</Text>
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -93,25 +120,3 @@ export default function AdminPendingCounsellorsScreen({ user, onOpenMenu, onNavi
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48 },
-  backButton: { marginBottom: 8, marginTop: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 13, textAlign: "center", marginTop: 8, marginBottom: 20, lineHeight: 18 },
-  errorText: { color: "#ef4444", fontSize: 14, textAlign: "center", marginTop: 24 },
-  emptyText: { color: "#8a96a3", fontSize: 13, textAlign: "center", marginTop: 24 },
-  card: { backgroundColor: "#ffffff", borderRadius: 16, padding: 16, marginBottom: 14, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  name: { color: "#1b4965", fontWeight: "700", fontSize: 16 },
-  email: { color: "#4a5a6a", fontSize: 13, marginTop: 2 },
-  specialization: { color: "#5dade2", fontWeight: "600", fontSize: 13, marginTop: 8 },
-  bio: { color: "#4a5a6a", fontSize: 13, marginTop: 6, lineHeight: 18 },
-  buttonRow: { flexDirection: "row", gap: 10, marginTop: 14 },
-  rejectButton: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: "#fdecec", alignItems: "center" },
-  rejectText: { color: "#ef4444", fontWeight: "600", fontSize: 14 },
-  approveButton: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: "#22c55e", alignItems: "center" },
-  approveText: { color: "#ffffff", fontWeight: "600", fontSize: 14 },
-});

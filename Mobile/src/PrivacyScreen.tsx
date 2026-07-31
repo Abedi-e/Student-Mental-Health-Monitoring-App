@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, Switch, Alert, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, Switch, Alert, Modal } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Page } from "./types";
 
 interface PrivacyScreenProps {
@@ -10,7 +11,13 @@ interface PrivacyScreenProps {
   onDeleteData: () => void;
 }
 
-export default function PrivacyScreen({ isAnonymous, onToggleAnonymous, onNavigate, onBack, onDeleteData }: PrivacyScreenProps) {
+export default function PrivacyScreen({
+  isAnonymous,
+  onToggleAnonymous,
+  onNavigate,
+  onBack,
+  onDeleteData,
+}: PrivacyScreenProps) {
   const [shareActivity, setShareActivity] = useState(false);
   const [dataCollection, setDataCollection] = useState(true);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
@@ -23,8 +30,20 @@ export default function PrivacyScreen({ isAnonymous, onToggleAnonymous, onNaviga
       onChange: onToggleAnonymous,
       desc: "Hide your identity across the app",
     },
-    { label: "Share activity with counsellor", emoji: "📊", value: shareActivity, onChange: setShareActivity, desc: "Let your counsellor see session history" },
-    { label: "Usage data collection", emoji: "📈", value: dataCollection, onChange: setDataCollection, desc: "Help us improve the app anonymously" },
+    {
+      label: "Share activity with counsellor",
+      emoji: "📊",
+      value: shareActivity,
+      onChange: setShareActivity,
+      desc: "Let your counsellor see session history",
+    },
+    {
+      label: "Usage data collection",
+      emoji: "📈",
+      value: dataCollection,
+      onChange: setDataCollection,
+      desc: "Help us improve the app anonymously",
+    },
   ];
 
   const handleConfirmDelete = () => {
@@ -34,96 +53,139 @@ export default function PrivacyScreen({ isAnonymous, onToggleAnonymous, onNaviga
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+    <SafeAreaView
+      className="flex-1 bg-slate-100 dark:bg-slate-900"
+      edges={["top", "bottom"]}
+    >
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingTop: 24, paddingBottom: 48 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Back Button */}
+        <TouchableOpacity
+          onPress={onBack}
+          activeOpacity={0.7}
+          className="mb-2 self-start py-1"
+        >
+          <Text className="text-slate-600 dark:text-sky-300 font-medium text-sm">
+            ← Back
+          </Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Privacy & Security</Text>
-        <Text style={styles.subtitle}>Control how your information is stored and shared.</Text>
 
+        {/* Header */}
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center mb-2">
+          Privacy & Security
+        </Text>
+        <Text className="text-slate-600 dark:text-slate-300 text-sm text-center mb-6 leading-5">
+          Control how your information is stored and shared.
+        </Text>
+
+        {/* Settings Toggles */}
         {TOGGLES.map((row) => (
-          <View key={row.label} style={styles.toggleCard}>
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleLabelWrap}>
-                <Text style={styles.rowEmoji}>{row.emoji}</Text>
-                <Text style={styles.toggleLabel}>{row.label}</Text>
+          <View
+            key={row.label}
+            className="bg-white dark:bg-slate-800 rounded-2xl px-5 py-4 mb-3 shadow-sm border border-slate-200/60 dark:border-slate-700/60"
+          >
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1 mr-3">
+                <Text className="text-lg mr-3">{row.emoji}</Text>
+                <Text className="text-sky-950 dark:text-sky-100 font-medium text-base flex-1">
+                  {row.label}
+                </Text>
               </View>
-              <Switch value={row.value} onValueChange={row.onChange} trackColor={{ false: "#d1d5db", true: "#34d399" }} thumbColor="#ffffff" />
+              <Switch
+                value={row.value}
+                onValueChange={row.onChange}
+                trackColor={{ false: "#cbd5e1", true: "#34d399" }}
+                thumbColor="#ffffff"
+              />
             </View>
-            <Text style={styles.toggleDesc}>{row.desc}</Text>
+            <Text className="text-slate-500 dark:text-slate-400 text-xs mt-2">
+              {row.desc}
+            </Text>
           </View>
         ))}
 
-        <TouchableOpacity onPress={() => onNavigate("changePassword")} activeOpacity={0.7} style={styles.row}>
-          <Text style={styles.rowEmoji}>🔑</Text>
-          <Text style={styles.rowLabel}>Change password</Text>
-          <Text style={styles.chevron}>›</Text>
+        {/* Navigation Actions */}
+        <TouchableOpacity
+          onPress={() => onNavigate("changePassword")}
+          activeOpacity={0.7}
+          className="flex-row items-center bg-white dark:bg-slate-800 rounded-2xl px-5 py-4 mb-3 shadow-sm border border-slate-200/60 dark:border-slate-700/60"
+        >
+          <Text className="text-lg mr-3">🔑</Text>
+          <Text className="text-sky-950 dark:text-sky-100 font-medium text-base flex-1">
+            Change password
+          </Text>
+          <Text className="text-slate-400 dark:text-slate-500 text-lg">›</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity activeOpacity={0.7} style={styles.row}>
-          <Text style={styles.rowEmoji}>📄</Text>
-          <Text style={styles.rowLabel}>View privacy policy</Text>
-          <Text style={styles.chevron}>›</Text>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          className="flex-row items-center bg-white dark:bg-slate-800 rounded-2xl px-5 py-4 mb-3 shadow-sm border border-slate-200/60 dark:border-slate-700/60"
+        >
+          <Text className="text-lg mr-3">📄</Text>
+          <Text className="text-sky-950 dark:text-sky-100 font-medium text-base flex-1">
+            View privacy policy
+          </Text>
+          <Text className="text-slate-400 dark:text-slate-500 text-lg">›</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => setDeleteModalVisible(true)} activeOpacity={0.7} style={[styles.row, { marginBottom: 0 }]}>
-          <Text style={styles.rowEmoji}>🗑️</Text>
-          <Text style={styles.deleteLabel}>Delete my data</Text>
-          <Text style={styles.chevron}>›</Text>
+        {/* Destructive Action */}
+        <TouchableOpacity
+          onPress={() => setDeleteModalVisible(true)}
+          activeOpacity={0.7}
+          className="flex-row items-center bg-white dark:bg-slate-800 rounded-2xl px-5 py-4 shadow-sm border border-red-200/60 dark:border-red-900/40"
+        >
+          <Text className="text-lg mr-3">🗑️</Text>
+          <Text className="text-red-500 dark:text-red-400 font-medium text-base flex-1">
+            Delete my data
+          </Text>
+          <Text className="text-red-400 dark:text-red-500 text-lg">›</Text>
         </TouchableOpacity>
       </ScrollView>
 
-      {deleteModalVisible && (
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalEmoji}>⚠️</Text>
-            <Text style={styles.modalTitle}>Delete your data?</Text>
-            <Text style={styles.modalBody}>
-              This will permanently remove your activity history, mood logs, and saved appointments from this
-              device. This action cannot be undone.
+      {/* Delete Confirmation Modal */}
+      <Modal
+        visible={deleteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteModalVisible(false)}
+      >
+        <View className="flex-1 bg-black/50 items-center justify-center px-8">
+          <View className="bg-white dark:bg-slate-800 rounded-3xl px-6 py-7 items-center w-full border border-slate-200/60 dark:border-slate-700/60 shadow-xl">
+            <Text className="text-4xl mb-3">⚠️</Text>
+            <Text className="text-sky-950 dark:text-sky-100 font-bold text-lg mb-2">
+              Delete your data?
             </Text>
-            <View style={styles.modalButtonRow}>
-              <TouchableOpacity onPress={() => setDeleteModalVisible(false)} activeOpacity={0.8} style={styles.modalButtonNo}>
-                <Text style={styles.modalButtonNoText}>No, keep it</Text>
+            <Text className="text-slate-600 dark:text-slate-300 text-sm text-center leading-5 mb-6">
+              This will permanently remove your activity history, mood logs, and saved appointments from this device. This action cannot be undone.
+            </Text>
+
+            <View className="flex-row gap-3 w-full">
+              <TouchableOpacity
+                onPress={() => setDeleteModalVisible(false)}
+                activeOpacity={0.8}
+                className="flex-1 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-700 items-center"
+              >
+                <Text className="text-slate-800 dark:text-slate-200 font-semibold text-sm">
+                  No, keep it
+                </Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleConfirmDelete} activeOpacity={0.8} style={styles.modalButtonYes}>
-                <Text style={styles.modalButtonYesText}>Yes, delete</Text>
+
+              <TouchableOpacity
+                onPress={handleConfirmDelete}
+                activeOpacity={0.8}
+                className="flex-1 py-3.5 rounded-xl bg-red-500 dark:bg-red-600 items-center"
+              >
+                <Text className="text-white font-semibold text-sm">
+                  Yes, delete
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
-      )}
+      </Modal>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#dcdcdc" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingTop: 24, paddingBottom: 48 },
-  backButton: { marginBottom: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginBottom: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginBottom: 24, lineHeight: 20 },
-  toggleCard: { backgroundColor: "#ffffff", borderRadius: 16, paddingHorizontal: 20, paddingVertical: 16, marginBottom: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  toggleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  toggleLabelWrap: { flexDirection: "row", alignItems: "center", flex: 1, marginRight: 12 },
-  toggleLabel: { color: "#1b4965", fontWeight: "500", fontSize: 16, flex: 1 },
-  toggleDesc: { color: "#8a96a3", fontSize: 12, marginTop: 8 },
-  row: { flexDirection: "row", alignItems: "center", backgroundColor: "#ffffff", borderRadius: 16, paddingHorizontal: 20, paddingVertical: 16, marginBottom: 12, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  rowEmoji: { fontSize: 18, marginRight: 12 },
-  rowLabel: { color: "#1b4965", fontWeight: "500", fontSize: 16, flex: 1 },
-  deleteLabel: { color: "#ef4444", fontWeight: "500", fontSize: 16, flex: 1 },
-  chevron: { color: "#4a5a6a", fontSize: 18 },
-  modalOverlay: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", paddingHorizontal: 32 },
-  modalCard: { backgroundColor: "#ffffff", borderRadius: 24, paddingHorizontal: 24, paddingVertical: 28, alignItems: "center", width: "100%" },
-  modalEmoji: { fontSize: 36, marginBottom: 12 },
-  modalTitle: { color: "#1b4965", fontWeight: "700", fontSize: 18, marginBottom: 10 },
-  modalBody: { color: "#4a5a6a", fontSize: 14, textAlign: "center", lineHeight: 20, marginBottom: 24 },
-  modalButtonRow: { flexDirection: "row", gap: 12, width: "100%" },
-  modalButtonNo: { flex: 1, paddingVertical: 14, borderRadius: 14, backgroundColor: "#f1f3f5", alignItems: "center" },
-  modalButtonNoText: { color: "#1b4965", fontWeight: "600", fontSize: 14 },
-  modalButtonYes: { flex: 1, paddingVertical: 14, borderRadius: 14, backgroundColor: "#ef4444", alignItems: "center" },
-  modalButtonYesText: { color: "#ffffff", fontWeight: "600", fontSize: 14 },
-});

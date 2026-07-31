@@ -1,5 +1,6 @@
 import React from "react";
-import { View, Text, TouchableOpacity, Modal, Pressable, Switch, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, Modal, Pressable, Switch } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Page, UserProfile } from "./types";
 import { useTheme } from "./context/ThemeContext";
 
@@ -11,122 +12,165 @@ interface SideMenuProps {
   onLogout: () => void;
 }
 
-const MENU_ITEMS: { label: string; emoji: string; page: Page }[] = [
-  { label: "Profile", emoji: "🧑‍🦰", page: "profile" },
-  { label: "Settings", emoji: "⚙️", page: "settings" },
-  { label: "Privacy", emoji: "🔒", page: "privacy" },
-  { label: "Help & Support", emoji: "❓", page: "help" },
-];
+interface MenuItem {
+  label: string;
+  emoji: string;
+  page: Page;
+}
 
-export default function SideMenu({ visible, user, onClose, onNavigate, onLogout }: SideMenuProps) {
+export default function SideMenu({
+  visible,
+  user,
+  onClose,
+  onNavigate,
+  onLogout,
+}: SideMenuProps) {
   const { colorScheme, toggleTheme } = useTheme();
   const isDark = colorScheme === "dark";
 
-  return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={styles.overlayRow}>
-        <View style={[styles.drawer, isDark && styles.darkDrawer]}>
-          
-          {/* Header / Profile Section */}
-          <View style={[styles.profileHeader, isDark && styles.darkProfileHeader]}>
-            <View style={styles.profileRow}>
-              <View style={[styles.avatar, isDark && styles.darkAvatar]}>
-                <Text style={styles.avatarText}>{user.name.charAt(0).toUpperCase()}</Text>
-              </View>
-              <View>
-                <Text style={[styles.userName, isDark && styles.darkUserName]}>{user.name}</Text>
-                <Text style={[styles.userRole, isDark && styles.darkUserRole]}>
-                  {user.role || (user.isAnonymous ? "Guest" : "Student")}
-                </Text>
-              </View>
-            </View>
-          </View>
+  const displayName = user?.name || "User";
+  const initial = displayName.charAt(0).toUpperCase();
+  
+  // Normalize role string safely
+  const rawRole = (user?.role || "").toLowerCase().trim();
+  const roleLower = rawRole || (user?.isAnonymous ? "guest" : "student");
 
-          {/* Navigation Items */}
-          <View style={styles.menuList}>
-            {MENU_ITEMS.map((item) => (
+  // Dynamic Navigation Items based on user role
+  const getMenuItems = (): MenuItem[] => {
+    if (roleLower.includes("admin")) {
+      return [
+        { label: "Dashboard", emoji: "🏠", page: "adminDashboard" },
+        { label: "Pending Counsellors", emoji: "✅", page: "adminPendingCounsellors" },
+        { label: "Profile", emoji: "👤", page: "profile" },
+        { label: "Settings", emoji: "⚙️", page: "settings" },
+        { label: "Help & Support", emoji: "❓", page: "help" },
+      ];
+    }
+
+    if (roleLower.includes("counsellor") || roleLower.includes("counselor")) {
+      return [
+        { label: "Dashboard", emoji: "🩺", page: "counsellorDashboard" },
+        { label: "Profile", emoji: "👤", page: "profile" },
+        { label: "Settings", emoji: "⚙️", page: "settings" },
+        { label: "Help & Support", emoji: "❓", page: "help" },
+      ];
+    }
+
+    // Default Student/Guest Items
+    return [
+      { label: "Profile", emoji: "🧑‍🦰", page: "profile" },
+      { label: "Settings", emoji: "⚙️", page: "settings" },
+      { label: "Privacy", emoji: "🔒", page: "privacy" },
+      { label: "Help & Support", emoji: "❓", page: "help" },
+    ];
+  };
+
+  const menuItems = getMenuItems();
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 flex-row">
+        {/* Drawer Content */}
+        <SafeAreaView
+          edges={["top", "bottom"]}
+          className="w-[82%] max-w-xs h-full bg-white dark:bg-slate-900 justify-between"
+        >
+          <View>
+            {/* Header / Profile Section */}
+            <View className="bg-sky-50 dark:bg-slate-800 px-6 pt-6 pb-6 border-b border-slate-100 dark:border-slate-700/50">
               <TouchableOpacity
-                key={item.page}
+                activeOpacity={0.8}
                 onPress={() => {
                   onClose();
-                  onNavigate(item.page);
+                  onNavigate("profile");
                 }}
-                activeOpacity={0.7}
-                style={styles.menuRow}
+                className="flex-row items-center gap-4"
               >
-                <Text style={styles.menuEmoji}>{item.emoji}</Text>
-                <Text style={[styles.menuLabel, isDark && styles.darkText]}>{item.label}</Text>
+                <View className="w-14 h-14 rounded-full bg-sky-500 dark:bg-teal-600 items-center justify-center shadow-sm">
+                  <Text className="text-white font-semibold text-xl">
+                    {initial}
+                  </Text>
+                </View>
+                <View className="flex-1">
+                  <Text
+                    numberOfLines={1}
+                    className="text-sky-950 dark:text-slate-50 font-semibold text-lg"
+                  >
+                    {displayName}
+                  </Text>
+                  <Text className="text-slate-500 dark:text-slate-400 text-sm mt-0.5 capitalize">
+                    {roleLower}
+                  </Text>
+                </View>
               </TouchableOpacity>
-            ))}
+            </View>
 
-            {/* --- DARK MODE TOGGLE ROW --- */}
-            <View style={styles.menuRow}>
-              <Text style={styles.menuEmoji}>{isDark ? "🌙" : "☀️"}</Text>
-              <Text style={[styles.menuLabel, isDark && styles.darkText, { flex: 1 }]}>
-                {isDark ? "Dark Mode" : "Light Mode"}
-              </Text>
-              <Switch
-                value={isDark}
-                onValueChange={toggleTheme}
-                trackColor={{ false: "#d1d5db", true: "#10b981" }}
-                thumbColor={isDark ? "#34d399" : "#ffffff"}
-              />
+            {/* Navigation Items */}
+            <View className="px-5 pt-4">
+              {menuItems.map((item) => (
+                <TouchableOpacity
+                  key={item.page}
+                  onPress={() => {
+                    onClose();
+                    onNavigate(item.page);
+                  }}
+                  activeOpacity={0.7}
+                  className="flex-row items-center gap-4 py-3.5 rounded-xl px-2 active:bg-slate-100 dark:active:bg-slate-800"
+                >
+                  <Text className="text-xl w-6 text-center">{item.emoji}</Text>
+                  <Text className="text-sky-950 dark:text-slate-100 font-medium text-base">
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+
+              {/* Dark Mode Toggle Row */}
+              <View className="flex-row items-center gap-4 py-3.5 px-2 mt-1">
+                <Text className="text-xl w-6 text-center">
+                  {isDark ? "🌙" : "☀️"}
+                </Text>
+                <Text className="text-sky-950 dark:text-slate-100 font-medium text-base flex-1">
+                  {isDark ? "Dark Mode" : "Light Mode"}
+                </Text>
+                <Switch
+                  value={isDark}
+                  onValueChange={toggleTheme}
+                  trackColor={{ false: "#cbd5e1", true: "#10b981" }}
+                  thumbColor={isDark ? "#34d399" : "#ffffff"}
+                />
+              </View>
             </View>
           </View>
 
-          <View style={{ flex: 1 }} />
-
           {/* Logout Section */}
-          <View style={[styles.logoutWrap, isDark && styles.darkLogoutWrap]}>
+          <View className="px-5 pb-6 pt-4 border-t border-slate-100 dark:border-slate-800">
             <TouchableOpacity
               onPress={() => {
                 onClose();
                 onLogout();
               }}
               activeOpacity={0.7}
-              style={styles.menuRow}
+              className="flex-row items-center gap-4 py-3.5 px-2 rounded-xl active:bg-red-50 dark:active:bg-red-950/30"
             >
-              <Text style={styles.menuEmoji}>🚪</Text>
-              <Text style={styles.logoutLabel}>Logout</Text>
+              <Text className="text-xl w-6 text-center">🚪</Text>
+              <Text className="text-red-500 dark:text-red-400 font-semibold text-base">
+                Logout
+              </Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </SafeAreaView>
 
-        {/* Backdrop overlay to dismiss menu when clicked outside */}
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        {/* Backdrop overlay */}
+        <Pressable
+          className="flex-1 bg-black/40 dark:bg-black/60"
+          onPress={onClose}
+        />
       </View>
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  overlayRow: { flex: 1, flexDirection: "row" },
-  drawer: { width: "82%", maxWidth: 320, backgroundColor: "#ffffff", height: "100%" },
-  darkDrawer: { backgroundColor: "#0f172a" }, // Slate-900
-
-  profileHeader: { backgroundColor: "#e8f4fd", paddingHorizontal: 24, paddingTop: 56, paddingBottom: 24 },
-  darkProfileHeader: { backgroundColor: "#1e293b" }, // Slate-800
-
-  profileRow: { flexDirection: "row", alignItems: "center", gap: 16 },
-  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: "#5dade2", alignItems: "center", justifyContent: "center" },
-  darkAvatar: { backgroundColor: "#0d9488" },
-
-  avatarText: { color: "#ffffff", fontWeight: "600", fontSize: 20 },
-  userName: { color: "#1b4965", fontWeight: "600", fontSize: 18 },
-  darkUserName: { color: "#f8fafc" },
-
-  userRole: { color: "#4a5a6a", fontSize: 14 },
-  darkUserRole: { color: "#94a3b8" },
-
-  menuList: { paddingHorizontal: 20, paddingTop: 16 },
-  menuRow: { flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 14 },
-  menuEmoji: { fontSize: 20, width: 24, textAlign: "center" },
-  menuLabel: { color: "#1b4965", fontWeight: "500", fontSize: 16 },
-  darkText: { color: "#f1f5f9" },
-
-  logoutWrap: { paddingHorizontal: 20, paddingBottom: 40, borderTopWidth: 1, borderTopColor: "#f3f4f6", paddingTop: 16 },
-  darkLogoutWrap: { borderTopColor: "#334155" },
-
-  logoutLabel: { color: "#ef4444", fontWeight: "600", fontSize: 16 },
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
-});

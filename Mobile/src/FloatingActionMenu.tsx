@@ -1,5 +1,12 @@
 import React, { useRef, useState } from "react";
-import { View, Text, TouchableOpacity, Animated, Easing, Pressable, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Animated,
+  Easing,
+  Pressable,
+} from "react-native";
 
 interface FloatingActionMenuProps {
   onBack: () => void;
@@ -18,7 +25,12 @@ interface ActionItem {
 
 const ITEM_SPACING = 62;
 
-export default function FloatingActionMenu({ onBack, onMoodCheck, onTalkToCounsellor, onWellnessTools }: FloatingActionMenuProps) {
+export default function FloatingActionMenu({
+  onBack,
+  onMoodCheck,
+  onTalkToCounsellor,
+  onWellnessTools,
+}: FloatingActionMenuProps) {
   const [expanded, setExpanded] = useState(false);
   const rotateAnim = useRef(new Animated.Value(0)).current;
 
@@ -75,126 +87,83 @@ export default function FloatingActionMenu({ onBack, onMoodCheck, onTalkToCounse
     action.onPress();
   };
 
-  const rotateDeg = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "135deg"] });
+  const rotateDeg = rotateAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "135deg"],
+  });
 
   return (
     <>
-      {expanded && <Pressable style={styles.backdrop} onPress={toggleMenu} />}
+      {/* Semi-transparent backdrop when menu is open */}
+      {expanded && (
+        <Pressable
+          className="absolute inset-0 bg-black/30 dark:bg-black/50 z-10"
+          onPress={toggleMenu}
+        />
+      )}
 
-      <View style={styles.container} pointerEvents="box-none">
+      {/* Floating Menu Container */}
+      <View
+        className="absolute bottom-7 right-6 items-end z-20"
+        pointerEvents="box-none"
+      >
         {ACTIONS.map((action, i) => {
           const translateY = itemAnims[i].interpolate({
             inputRange: [0, 1],
             outputRange: [0, -(ITEM_SPACING * (i + 1))],
           });
-          const scale = itemAnims[i].interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] });
+          const scale = itemAnims[i].interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.4, 1],
+          });
 
           return (
             <Animated.View
               key={action.key}
               pointerEvents={expanded ? "auto" : "none"}
-              style={[
-                styles.actionRow,
-                { opacity: itemAnims[i], transform: [{ translateY }, { scale }] },
-              ]}
+              className="absolute bottom-0 right-[7px] flex-row items-center gap-2.5"
+              style={{
+                opacity: itemAnims[i],
+                transform: [{ translateY }, { scale }],
+              }}
             >
-              <View style={styles.labelPill}>
-                <Text style={styles.labelText}>{action.label}</Text>
+              {/* Text Label Pill */}
+              <View className="bg-sky-950 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-transparent dark:border-slate-700/60 shadow-sm">
+                <Text className="text-white dark:text-sky-100 text-xs font-semibold">
+                  {action.label}
+                </Text>
               </View>
+
+              {/* Individual Action Floating Button */}
               <TouchableOpacity
                 onPress={() => handleActionPress(action)}
                 activeOpacity={0.85}
-                style={[styles.actionButton, action.emphasized && styles.actionButtonEmphasized]}
+                className={`items-center justify-center shadow-md ${
+                  action.emphasized
+                    ? "w-12 h-12 rounded-full bg-sky-950 dark:bg-sky-600"
+                    : "w-11 h-11 rounded-full bg-sky-400 dark:bg-slate-700"
+                }`}
               >
-                <Text style={styles.actionIcon}>{action.icon}</Text>
+                <Text className="text-lg">{action.icon}</Text>
               </TouchableOpacity>
             </Animated.View>
           );
         })}
 
-        <TouchableOpacity onPress={toggleMenu} activeOpacity={0.85} style={styles.mainButton}>
-          <Animated.Text style={[styles.mainIcon, { transform: [{ rotate: rotateDeg }] }]}>+</Animated.Text>
+        {/* Main Floating Trigger Button */}
+        <TouchableOpacity
+          onPress={toggleMenu}
+          activeOpacity={0.85}
+          className="w-[58px] h-[58px] rounded-full bg-sky-950 dark:bg-sky-600 items-center justify-center shadow-lg border border-transparent dark:border-sky-400/30"
+        >
+          <Animated.Text
+            className="text-white text-3xl font-light leading-7"
+            style={{ transform: [{ rotate: rotateDeg }] }}
+          >
+            +
+          </Animated.Text>
         </TouchableOpacity>
       </View>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.25)",
-    zIndex: 10,
-  },
-  container: {
-    position: "absolute",
-    bottom: 28,
-    right: 24,
-    alignItems: "flex-end",
-    zIndex: 20,
-  },
-  mainButton: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: "#1b4965",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  mainIcon: {
-    color: "#ffffff",
-    fontSize: 28,
-    fontWeight: "300",
-    lineHeight: 30,
-  },
-  actionRow: {
-    position: "absolute",
-    bottom: 0,
-    right: 7,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  actionButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#5dade2",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
-    elevation: 6,
-  },
-  actionButtonEmphasized: {
-    backgroundColor: "#1b4965",
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-  },
-  actionIcon: {
-    fontSize: 18,
-  },
-  labelPill: {
-    backgroundColor: "#1b4965",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  labelText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-});

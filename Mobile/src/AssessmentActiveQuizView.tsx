@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity } from "react-native";
 import { ApiQuestion } from "./api";
 
 interface ResponseOption {
@@ -32,82 +32,60 @@ export default function AssessmentActiveQuizView({
   const clampedProgress = Math.min(Math.max(progress, 0), 100);
 
   return (
-    <View style={styles.container}>
+    <View className="w-full">
       <TouchableOpacity 
         onPress={onCancel} 
         activeOpacity={0.7} 
-        style={styles.backButton}
+        className="my-3 self-start"
         accessibilityRole="button"
         accessibilityLabel="Go back to scale selection"
       >
-        <Text style={styles.backText}>← Choose Another Scale</Text>
+        <Text className="text-gray-600 dark:text-slate-400 font-semibold text-sm">
+          ← Choose Another Scale
+        </Text>
       </TouchableOpacity>
       
-      <Text style={styles.title}>{selectedTitle} Check-in</Text>
-      <Text style={styles.subtitle}>Question {step + 1} of {totalQuestions}</Text>
+      <Text className="text-cyan-900 dark:text-cyan-200 font-bold text-2xl text-center mt-2">
+        {selectedTitle} Check-in
+      </Text>
+      <Text className="text-gray-600 dark:text-slate-400 text-sm text-center mt-2 mb-6">
+        Question {step + 1} of {totalQuestions}
+      </Text>
 
-      <View style={styles.progressTrack}>
-        <View style={[styles.progressFill, { width: `${clampedProgress}%` }]} />
+      {/* Progress Track */}
+      <View className="w-full h-2 bg-white dark:bg-slate-800 rounded-full mb-8 overflow-hidden">
+        <View 
+          className="h-full bg-sky-400 dark:bg-sky-500 rounded-full" 
+          style={{ width: `${clampedProgress}%` }} 
+        />
       </View>
 
       {currentQuestion && (
-        <View style={styles.questionCard}>
-          <Text style={styles.questionText}>{currentQuestion.text}</Text>
+        <View className="bg-white dark:bg-slate-800 rounded-3xl px-6 py-7 shadow-sm">
+          <Text className="text-cyan-900 dark:text-cyan-100 font-semibold text-lg text-center mb-6 leading-7">
+            {currentQuestion.text}
+          </Text>
           
           {responseOptions.map((opt, index) => (
             <TouchableOpacity 
-              key={`${opt.score}-${index}`} // FIXED: Avoids duplicate key conflict crash across options
+              key={`${opt.score}-${index}`} 
               onPress={() => onSelectAnswer(opt.score)} 
               activeOpacity={0.8} 
-              style={styles.optionButton}
+              className="border border-sky-300/30 dark:border-slate-700 bg-sky-50/30 dark:bg-slate-800/60 rounded-2xl py-4 px-4 mb-3 items-center active:bg-sky-100 dark:active:bg-slate-700"
               accessibilityRole="button"
               accessibilityLabel={`Select option: ${opt.label}`}
             >
-              <Text style={styles.optionText}>{opt.label}</Text>
+              <Text className="text-cyan-900 dark:text-cyan-100 font-medium text-base text-center">
+                {opt.label}
+              </Text>
             </TouchableOpacity>
           ))}
         </View>
       )}
-      <Text style={styles.privacyNote}>Your answers remain private and confidential.</Text>
+
+      <Text className="text-gray-400 dark:text-slate-500 text-xs text-center mt-6">
+        Your answers remain private and confidential.
+      </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    width: "100%",
-  },
-  backButton: { 
-    marginBottom: 12, 
-    marginTop: 12,
-    alignSelf: "flex-start", // Restricts touch footprint to text boundaries only
-  },
-  backText: { color: "#4a5a6a", fontWeight: "600", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginTop: 8, marginBottom: 24 },
-  progressTrack: { width: "100%", height: 8, backgroundColor: "#ffffff", borderRadius: 4, marginBottom: 32, overflow: "hidden" },
-  progressFill: { height: "100%", backgroundColor: "#5dade2" },
-  questionCard: { 
-    backgroundColor: "#ffffff", 
-    borderRadius: 24, 
-    paddingHorizontal: 24, 
-    paddingVertical: 28, 
-    shadowColor: "#000", 
-    shadowOpacity: 0.05, 
-    shadowRadius: 6, 
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2, // Smooth drop shadow presentation structure for Android hardware layers
-  },
-  questionText: { color: "#1b4965", fontWeight: "600", fontSize: 18, textAlign: "center", marginBottom: 24, lineHeight: 26 },
-  optionButton: { 
-    borderWidth: 1, 
-    borderColor: "rgba(93,173,226,0.3)", 
-    borderRadius: 16, 
-    paddingVertical: 16, 
-    marginBottom: 12, 
-    alignItems: "center", 
-    paddingHorizontal: 16, // Extra pad spacing to secure responsive word wraps
-  },
-  optionText: { color: "#1b4965", fontWeight: "500", fontSize: 16, textAlign: "center" },
-  privacyNote: { color: "#8a96a3", fontSize: 12, textAlign: "center", marginTop: 24 },
-});

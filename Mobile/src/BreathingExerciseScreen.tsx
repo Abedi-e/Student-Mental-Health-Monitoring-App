@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, Animated, Easing, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, Animated, Easing } from "react-native";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
 
@@ -18,7 +18,13 @@ const PHASE_DURATIONS: { phase: Phase; seconds: number }[] = [
   { phase: "Breath out...", seconds: 4 },
 ];
 
-export default function BreathingExerciseScreen({ user, onOpenMenu, onNavigate, onBack, onSessionComplete }: BreathingExerciseScreenProps) {
+export default function BreathingExerciseScreen({
+  user,
+  onOpenMenu,
+  onNavigate,
+  onBack,
+  onSessionComplete,
+}: BreathingExerciseScreenProps) {
   const [running, setRunning] = useState(false);
   const [phaseIndex, setPhaseIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(PHASE_DURATIONS[0].seconds);
@@ -49,7 +55,7 @@ export default function BreathingExerciseScreen({ user, onOpenMenu, onNavigate, 
       easing: Easing.inOut(Easing.ease),
       useNativeDriver: true,
     }).start();
-  }, [phaseIndex, running]);
+  }, [phaseIndex, running, scale]);
 
   const handleStart = () => {
     setRunning(true);
@@ -64,50 +70,60 @@ export default function BreathingExerciseScreen({ user, onOpenMenu, onNavigate, 
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView className="flex-1 bg-[#eef7f2] dark:bg-slate-900">
       <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} style={styles.scrollView}>
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} style={styles.backButton}>
-          <Text style={styles.backText}>← Back</Text>
+      <ScrollView
+        className="px-6"
+        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2 self-start">
+          <Text className="text-slate-600 dark:text-slate-400 font-medium text-sm">← Back</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Take a moment</Text>
-        <Text style={styles.subtitle}>Breathe, relax and take care of yourself</Text>
 
-        <View style={styles.circleWrap}>
-          <Animated.View style={[styles.circle, { transform: [{ scale }] }]}>
-            <Text style={styles.circleText}>{running ? PHASE_DURATIONS[phaseIndex].phase : "Breath in..."}</Text>
+        <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center mt-2">
+          Take a moment
+        </Text>
+        <Text className="text-slate-600 dark:text-slate-300 text-sm text-center mt-2 mb-10 leading-5">
+          Breathe, relax and take care of yourself
+        </Text>
+
+        <View className="items-center justify-center mb-8">
+          <Animated.View
+            className="w-48 h-48 rounded-full bg-sky-400 dark:bg-sky-500 items-center justify-center shadow-lg shadow-sky-500/20"
+            style={{ transform: [{ scale }] }}
+          >
+            <Text className="text-white font-medium text-base">
+              {running ? PHASE_DURATIONS[phaseIndex].phase : "Breath in..."}
+            </Text>
           </Animated.View>
         </View>
 
-        <Text style={styles.countdown}>{running ? secondsLeft : 4}s</Text>
+        <Text className="text-5xl text-sky-950 dark:text-sky-100 text-center font-light mb-10">
+          {running ? secondsLeft : 4}s
+        </Text>
 
-        <TouchableOpacity onPress={handleStart} activeOpacity={0.85} disabled={running} style={[styles.startButton, running && styles.startButtonDisabled]}>
-          <Text style={styles.startText}>{running ? "Session in progress..." : "Start Session"}</Text>
+        <TouchableOpacity
+          onPress={handleStart}
+          activeOpacity={0.85}
+          disabled={running}
+          className={`rounded-full py-4 items-center mb-3 ${
+            running ? "bg-sky-300 dark:bg-sky-800" : "bg-sky-400 dark:bg-sky-500 active:bg-sky-500"
+          }`}
+        >
+          <Text className="text-white font-semibold text-base">
+            {running ? "Session in progress..." : "Start Session"}
+          </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={handlePause} activeOpacity={0.85} style={styles.pauseButton}>
-          <Text style={styles.pauseText}>Pause</Text>
+        <TouchableOpacity
+          onPress={handlePause}
+          activeOpacity={0.85}
+          className="bg-white dark:bg-slate-800 rounded-full py-4 items-center border border-slate-200/60 dark:border-slate-700 shadow-sm"
+        >
+          <Text className="text-sky-950 dark:text-sky-100 font-semibold text-base">Pause</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#eef7f2" },
-  scrollView: { paddingHorizontal: 24 },
-  scrollContent: { paddingBottom: 48, flexGrow: 1 },
-  backButton: { marginBottom: 8, marginTop: 8 },
-  backText: { color: "#4a5a6a", fontWeight: "500", fontSize: 14 },
-  title: { color: "#1b4965", fontWeight: "700", fontSize: 24, textAlign: "center", marginTop: 8 },
-  subtitle: { color: "#4a5a6a", fontSize: 14, textAlign: "center", marginTop: 8, marginBottom: 40 },
-  circleWrap: { alignItems: "center", justifyContent: "center", marginBottom: 32 },
-  circle: { width: 192, height: 192, borderRadius: 96, backgroundColor: "#5dade2", alignItems: "center", justifyContent: "center" },
-  circleText: { color: "#ffffff", fontWeight: "500", fontSize: 16 },
-  countdown: { fontSize: 48, color: "#1b4965", textAlign: "center", fontWeight: "300", marginBottom: 40 },
-  startButton: { backgroundColor: "#5dade2", borderRadius: 24, paddingVertical: 16, alignItems: "center", marginBottom: 12 },
-  startButtonDisabled: { backgroundColor: "#a9cce3" },
-  startText: { color: "#ffffff", fontWeight: "600", fontSize: 16 },
-  pauseButton: { backgroundColor: "#ffffff", borderRadius: 24, paddingVertical: 16, alignItems: "center", shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
-  pauseText: { color: "#1b4965", fontWeight: "600", fontSize: 16 },
-});

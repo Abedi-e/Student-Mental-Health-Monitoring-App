@@ -5,48 +5,94 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
   ActivityIndicator,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Send as SendIcon, MessageSquare } from "lucide-react-native";
-import AppHeader from "./AppHeader";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { Send, MessageSquare, ArrowLeft } from "lucide-react-native";
 import { Page, UserProfile } from "./types";
-import { ApiCounsellor, ApiChatRoom, ApiMessage, fetchCounsellorChatRooms, fetchMessages, sendMessage, fetchOrCreateChatRoom } from "./api";
-
-const Send = SendIcon as any;
+import {
+  ApiCounsellor,
+  ApiChatRoom,
+  ApiMessage,
+  fetchCounsellorChatRooms,
+  fetchMessages,
+  sendMessage,
+  fetchOrCreateChatRoom,
+  ApiUser,
+} from "./api";
 
 interface CounsellorChatScreenProps {
   user: UserProfile;
-  counsellor?: ApiCounsellor | null; 
+  counsellor?: ApiCounsellor | null;
+  selectedStudent?: ApiUser | string | null;
   onOpenMenu: () => void;
   onNavigate: (page: Page) => void;
-  onBack?: () => void;         
+  onBack?: () => void;
+  onChatStateChange?: (inActiveChat: boolean) => void;
 }
 
 const POLL_INTERVAL_MS = 4000;
 
 function initialsOf(name: string): string {
   if (!name) return "";
-  return name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join("");
 }
 
-export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onNavigate, onBack }: CounsellorChatScreenProps) {
+function formatLastSeen(lastSeenDate?: string | null): string {
+  if (!lastSeenDate) return "Offline";
+
+  const date = new Date(lastSeenDate);
+  if (isNaN(date.getTime())) return "Offline";
+
+  const now = new Date();
+  const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
+
+  if (diffInMinutes < 1) return "Last seen just now";
+  if (diffInMinutes < 60) return `Last seen ${diffInMinutes}m ago`;
+
+  const hours = Math.floor(diffInMinutes / 60);
+  if (hours < 24) return `Last seen ${hours}h ago`;
+
+  return `Last seen ${date.toLocaleDateString([], { month: "short", day: "numeric" })}`;
+}
+
+export default function CounsellorChatScreen({
+  user,
+  counsellor,
+  onOpenMenu,
+  selectedStudent,
+  onNavigate,
+  onBack,
+  onChatStateChange,
+}: CounsellorChatScreenProps) {
   const [rooms, setRooms] = useState<ApiChatRoom[]>([]);
-  const [selectedRoom, setSelectedRoom] = useState<ApiChatRoom | any | null>(null);
-  
+  const [selectedRoom, setSelectedRoom] = useState<ApiChatRoom | null>(null);
+
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  
+
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  
+
   const scrollRef = useRef<ScrollView>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const isUserCounsellor = user.role === "counsellor";
+
+  useEffect(() => {
+    if (onChatStateChange) {
+      onChatStateChange(!!selectedRoom);
+    }
+  }, [selectedRoom, onChatStateChange]);
 
   useEffect(() => {
     if (counsellor) {
@@ -56,12 +102,37 @@ export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onN
     }
   }, [counsellor?.id]);
 
+  useEffect(() => {
+    const activeStudentId =
+      typeof selectedStudent === "object" ? selectedStudent?.id : selectedStudent;
+
+    if (activeStudentId && rooms.length > 0) {
+      const match = rooms.find(
+        (r) => (r as any).student === activeStudentId || r.user === activeStudentId
+      );
+      if (match) {
+        setSelectedRoom(match);
+      }
+    }
+  }, [selectedStudent, rooms]);
+
   async function loadChatRooms() {
     setLoadingRooms(true);
     setError(null);
     try {
       const activeRooms = await fetchCounsellorChatRooms();
       setRooms(activeRooms);
+
+      const activeStudentId =
+        typeof selectedStudent === "object" ? selectedStudent?.id : selectedStudent;
+      if (activeStudentId) {
+        const match = activeRooms.find(
+          (r) => (r as any).student === activeStudentId || r.user === activeStudentId
+        );
+        if (match) {
+          setSelectedRoom(match);
+        }
+      }
     } catch (e: any) {
       setError(e?.message || "Failed to load chat channels.");
     } finally {
@@ -74,10 +145,7 @@ export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onN
     setError(null);
     try {
       const room = await fetchOrCreateChatRoom(counsellorId);
-      setSelectedRoom({
-        id: room.id,
-        student_name: counsellor?.name || "Counsellor", 
-      });
+      setSelectedRoom(room);
     } catch (e: any) {
       setError(e?.message || "Failed to open chat with counselor.");
     } finally {
@@ -110,7 +178,7 @@ export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onN
               setMessages((prev) => (latest.length !== prev.length ? latest : prev));
             }
           } catch {
-            // Silent failure
+            // Silent polling error handling
           }
         }, POLL_INTERVAL_MS);
       } catch (e: any) {
@@ -143,131 +211,259 @@ export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onN
     }
   };
 
+  const handleBackPress = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+
+    if (selectedStudent) {
+      onNavigate("student-insights" as Page);
+      return;
+    }
+
+    setSelectedRoom(null);
+  };
+
+  const getRoomDisplayName = (room: ApiChatRoom) => {
+    if (isUserCounsellor) {
+      return room.student_name || "Anonymous Student";
+    }
+    return room.counsellor_name || room.student_name || "Counsellor";
+  };
+
+  const getStudentName = () => {
+    if (typeof selectedStudent === "object" && selectedStudent) {
+      return (
+        (selectedStudent as any).name ||
+        (selectedStudent as any).username ||
+        (selectedStudent as any).full_name ||
+        "Student"
+      );
+    }
+    return "Student";
+  };
+
+  const recipientName = selectedRoom
+    ? getRoomDisplayName(selectedRoom)
+    : counsellor?.name || getStudentName();
+
+  const isOnline = selectedRoom?.is_online ?? counsellor?.is_online ?? false;
+  const lastSeen = selectedRoom?.last_seen ?? counsellor?.last_seen;
+
   return (
-    // Changed edges to include top so Android respects the system status bar area
-    <SafeAreaView style={styles.safeAreaFill} edges={["top", "bottom"]}>
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === "ios" ? "padding" : "padding"} 
-        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 80}
-        style={styles.flexContainer}
+    <SafeAreaView
+      className="flex-1 bg-slate-100 dark:bg-slate-900"
+      edges={["bottom", "left", "right"]}
+    >
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+        style={{ flex: 1 }}
       >
         {!selectedRoom ? (
-          // --- INBOX VIEW ---
-          <View style={styles.flexContainerWithPadding}>
-            <Text style={styles.sectionTitle}>Active Conversations</Text>
-            
+          /* --- INBOX LIST VIEW --- */
+          <View className="flex-1 px-5 pt-2">
+            <View className="flex-row items-center justify-between mb-1">
+              {(onBack || selectedStudent) && (
+                <TouchableOpacity onPress={handleBackPress} className="pr-2 py-1">
+                  <ArrowLeft size={20} className="text-slate-700 dark:text-slate-200" />
+                </TouchableOpacity>
+              )}
+              <Text className="text-lg font-bold text-sky-950 dark:text-sky-100 flex-1">
+                {isUserCounsellor ? "Student Conversations" : "Active Conversations"}
+              </Text>
+            </View>
+
             {loadingRooms ? (
-              <View style={styles.centerFill}>
-                <ActivityIndicator color="#5dade2" size="large" />
+              <View className="flex-1 items-center justify-center px-6">
+                <ActivityIndicator color="#38bdf8" size="large" />
               </View>
             ) : error ? (
-              <View style={styles.centerFill}>
-                <Text style={styles.guardBody}>{error}</Text>
-                <TouchableOpacity style={styles.retryButton} onPress={loadChatRooms}>
-                  <Text style={styles.retryText}>Retry</Text>
+              <View className="flex-1 items-center justify-center px-6">
+                <Text className="text-slate-600 dark:text-slate-400 text-sm text-center leading-relaxed">
+                  {error}
+                </Text>
+                <TouchableOpacity
+                  className="mt-3 px-4 py-2 bg-sky-500 rounded-lg active:bg-sky-600"
+                  onPress={loadChatRooms}
+                >
+                  <Text className="text-white font-semibold text-xs">Retry</Text>
                 </TouchableOpacity>
               </View>
             ) : rooms.length === 0 ? (
-              <View style={styles.centerFill}>
-                <MessageSquare size={40} color="#8a96a3" style={{ marginBottom: 12 }} />
-                <Text style={styles.guardBody}>No students have initiated a chat channel with you yet.</Text>
+              <View className="flex-1 items-center justify-center px-6">
+                <MessageSquare size={40} color="#94a3b8" />
+                <Text className="text-slate-500 dark:text-slate-400 text-sm text-center leading-relaxed mt-3">
+                  {isUserCounsellor
+                    ? "No active student conversations found."
+                    : "No active chat channels found."}
+                </Text>
               </View>
             ) : (
-              <ScrollView contentContainerStyle={{ paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
-                {rooms.map((room) => (
-                  <TouchableOpacity 
-                    key={room.id} 
-                    activeOpacity={0.8} 
-                    style={styles.roomCard}
-                    onPress={() => setSelectedRoom(room)}
-                  >
-                    <View style={styles.studentAvatar}>
-                      <Text style={styles.avatarText}>{initialsOf(room.student_name)}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.studentName}>{room.student_name}</Text>
-                      <Text style={styles.lastMessageSnippet} numberOfLines={1}>
-                        {room.last_message?.message_text || "Opened a new discussion channel."}
+              <ScrollView
+                contentContainerStyle={{ paddingBottom: 24 }}
+                showsVerticalScrollIndicator={false}
+              >
+                {rooms.map((room) => {
+                  const displayName = getRoomDisplayName(room);
+                  return (
+                    <TouchableOpacity
+                      key={room.id}
+                      activeOpacity={0.8}
+                      className="flex-row items-center bg-white dark:bg-slate-800 rounded-2xl p-3.5 mb-2.5 border border-slate-200/80 dark:border-slate-700/60 shadow-sm"
+                      onPress={() => setSelectedRoom(room)}
+                    >
+                      <View className="relative mr-3">
+                        <View className="w-11 h-11 rounded-full bg-sky-500 items-center justify-center">
+                          <Text className="text-white font-bold text-xs">
+                            {initialsOf(displayName)}
+                          </Text>
+                        </View>
+                        {room.is_online && (
+                          <View className="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-800 absolute bottom-0 right-0" />
+                        )}
+                      </View>
+
+                      <View className="flex-1">
+                        <View className="flex-row items-center justify-between">
+                          <Text className="text-sky-950 dark:text-slate-100 font-bold text-sm">
+                            {displayName}
+                          </Text>
+                          {!room.is_online && room.last_seen && (
+                            <Text className="text-[10px] text-slate-400 dark:text-slate-500 ml-2">
+                              {formatLastSeen(room.last_seen)}
+                            </Text>
+                          )}
+                        </View>
+                        <Text
+                          className="text-slate-500 dark:text-slate-400 text-xs mt-0.5"
+                          numberOfLines={1}
+                        >
+                          {room.last_message?.message_text || "Opened a new discussion channel."}
+                        </Text>
+                      </View>
+                      <Text className="text-amber-600 dark:text-amber-500 text-lg font-semibold ml-2">
+                        →
                       </Text>
-                    </View>
-                    <Text style={styles.openArrow}>→</Text>
-                  </TouchableOpacity>
-                ))}
+                    </TouchableOpacity>
+                  );
+                })}
               </ScrollView>
             )}
           </View>
         ) : (
-          // --- ACTIVE CHAT LOG VIEW ---
-          <View style={styles.innerChatWrapper}>
-            <View style={{ paddingHorizontal: 20, width: "100%" }}>
-              <TouchableOpacity 
-                onPress={() => {
-                  if (counsellor && onBack) {
-                    onBack();
-                  } else {
-                    setSelectedRoom(null);
-                  }
-                }} 
-                activeOpacity={0.7} 
-                style={styles.backButton}
+          /* --- FULL SCREEN ACTIVE CHAT VIEW --- */
+          <View className="flex-1 flex-col justify-between">
+            <View className="px-4 py-3 flex-row items-center border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800">
+              <TouchableOpacity
+                onPress={handleBackPress}
+                activeOpacity={0.7}
+                className="pr-3 py-1"
               >
-                <Text style={styles.backText}>{counsellor ? "← Back" : "← Back to Inbox"}</Text>
+                <ArrowLeft size={22} className="text-slate-700 dark:text-slate-200" />
               </TouchableOpacity>
 
-              <View style={styles.activeChatHeader}>
-                <View style={[styles.studentAvatar, { width: 36, height: 36, borderRadius: 18, marginRight: 12 }]}>
-                  <Text style={[styles.avatarText, { fontSize: 11 }]}>{initialsOf(selectedRoom?.student_name || "")}</Text>
+              <View className="relative mr-3">
+                <View className="w-9 h-9 rounded-full bg-sky-500 items-center justify-center">
+                  <Text className="text-white font-bold text-xs">
+                    {initialsOf(recipientName)}
+                  </Text>
                 </View>
-                <Text style={styles.activeHeaderName}>{selectedRoom?.student_name}</Text>
+                {isOnline && (
+                  <View className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-800 absolute bottom-0 right-0" />
+                )}
+              </View>
+
+              <View className="flex-1">
+                <Text className="text-sky-950 dark:text-sky-100 font-bold text-base">
+                  {recipientName}
+                </Text>
+                <Text className="text-xs">
+                  {isOnline ? (
+                    <Text className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      Online
+                    </Text>
+                  ) : (
+                    <Text className="text-slate-400 dark:text-slate-500">
+                      {formatLastSeen(lastSeen)}
+                    </Text>
+                  )}
+                </Text>
               </View>
             </View>
 
             {loadingMessages ? (
-              <View style={styles.chatWrapper}>
-                <View style={styles.centerFill}>
-                  <ActivityIndicator color="#5dade2" />
-                </View>
+              <View className="flex-1 justify-center items-center">
+                <ActivityIndicator color="#38bdf8" />
               </View>
             ) : error ? (
-              <View style={styles.chatWrapper}>
-                <View style={styles.centerFill}>
-                  <Text style={styles.guardBody}>{error}</Text>
-                </View>
+              <View className="flex-1 justify-center items-center px-4">
+                <Text className="text-slate-600 dark:text-slate-400 text-sm text-center">
+                  {error}
+                </Text>
               </View>
             ) : (
-              <ScrollView 
-                ref={scrollRef} 
-                style={styles.chatWrapper} 
-                contentContainerStyle={styles.chatContent} 
+              <ScrollView
+                ref={scrollRef}
+                className="flex-1 px-4 my-2"
+                contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
                 showsVerticalScrollIndicator={false}
                 onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+                keyboardShouldPersistTaps="handled"
               >
                 {messages.length === 0 && (
-                  <Text style={styles.emptyText}>No conversation logs found. Send a message to check in.</Text>
+                  <Text className="text-slate-400 dark:text-slate-500 text-xs text-center mt-6">
+                    No conversation logs found. Send a message to check in.
+                  </Text>
                 )}
                 {messages.map((m) => {
-                  const fromMe = m.sender === user.id;
+                  const fromMe = m.sender === user.id || m.sender_name === user.name;
                   return (
-                    <View key={m.id} style={[styles.bubble, fromMe ? styles.bubbleUser : styles.bubbleOther]}>
-                      <Text style={fromMe ? styles.bubbleTextUser : styles.bubbleTextOther}>{m.message_text}</Text>
+                    <View
+                      key={m.id}
+                      className={`mb-2.5 max-w-[80%] px-4 py-2.5 rounded-2xl ${
+                        fromMe
+                          ? "self-end bg-sky-600 text-white"
+                          : "self-start bg-slate-200 dark:bg-slate-800"
+                      }`}
+                    >
+                      <Text
+                        className={`text-sm ${
+                          fromMe
+                            ? "text-white"
+                            : "text-sky-950 dark:text-slate-100"
+                        }`}
+                      >
+                        {m.message_text}
+                      </Text>
                     </View>
                   );
                 })}
               </ScrollView>
             )}
 
-            <View style={styles.inputRowWrapper}>
-              <View style={styles.inputRow}>
+            <View className="px-4 py-2 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-800">
+              <View className="flex-row items-center bg-slate-100 dark:bg-slate-900 rounded-full px-4 py-1">
                 <TextInput
-                  placeholder="Type responsive message..."
-                  placeholderTextColor="#8a96a3"
+                  placeholder="Type a message..."
+                  placeholderTextColor="#94a3b8"
                   value={input}
                   onChangeText={setInput}
                   onSubmitEditing={handleSend}
-                  style={styles.input}
+                  className="flex-1 text-sky-950 dark:text-slate-100 text-sm py-2"
                 />
-                <TouchableOpacity onPress={handleSend} activeOpacity={0.8} disabled={sending} style={styles.sendButton}>
-                  {sending ? <ActivityIndicator color="#ffffff" size="small" /> : <Send size={16} color="#ffffff" />}
+                <TouchableOpacity
+                  onPress={handleSend}
+                  activeOpacity={0.8}
+                  disabled={sending}
+                  className="w-8 h-8 rounded-full bg-sky-500 items-center justify-center ml-2"
+                >
+                  {sending ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Send size={15} color="#ffffff" />
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -277,43 +473,3 @@ export default function CounsellorChatScreen({ user, counsellor, onOpenMenu, onN
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeAreaFill: { flex: 1, backgroundColor: "#f8f9fa" }, // Added default background tint
-  flexContainer: { flex: 1 },
-  flexContainerWithPadding: { flex: 1, paddingHorizontal: 20, paddingTop: 16 },
-  innerChatWrapper: { flexGrow: 1, paddingTop: 16 }, // Adjusted top padding slightly for explicit breathing room
-  centerFill: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, marginTop: 40 },
-  sectionTitle: { color: "#1b4965", fontWeight: "700", fontSize: 18, marginBottom: 16 },
-  backButton: { marginBottom: 12, marginTop: 4 }, // Added tiny top margin to clear notch shapes
-  backText: { color: "#4a5a6a", fontWeight: "600", fontSize: 14 },
-  guardBody: { color: "#4a5a6a", fontSize: 14, textAlign: "center", lineHeight: 20 },
-  emptyText: { color: "#8a96a3", fontSize: 13, textAlign: "center", marginTop: 24 },
-  
-  // Inbox List Styles
-  roomCard: { flexDirection: "row", alignItems: "center", backgroundColor: "#ffffff", borderRadius: 16, padding: 14, marginBottom: 10, shadowColor: "#000", shadowOpacity: 0.03, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
-  studentAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#5dade2", alignItems: "center", justifyContent: "center" },
-  avatarText: { color: "#ffffff", fontWeight: "700", fontSize: 13 },
-  studentName: { color: "#1b4965", fontWeight: "700", fontSize: 15 },
-  lastMessageSnippet: { color: "#7a8a9a", fontSize: 13, marginTop: 2 },
-  openArrow: { color: "#bc9b6a", fontSize: 18, fontWeight: "600" },
-  retryButton: { marginTop: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: "#5dade2", borderRadius: 8 },
-  retryText: { color: "#ffffff", fontWeight: "600", fontSize: 13 },
-
-  // Active Chat Window Layout
-  activeChatHeader: { flexDirection: "row", alignItems: "center", paddingBottom: 12, borderBottomWidth: 1, borderColor: "rgba(0,0,0,0.05)", marginBottom: 10 },
-  activeHeaderName: { color: "#1b4965", fontWeight: "700", fontSize: 16 },
-  
-  chatWrapper: { flex: 1, backgroundColor: "rgba(255,255,255,0.9)", borderRadius: 24, marginHorizontal: 20 },
-  chatContent: { flexGrow: 1, padding: 16 },
-  bubble: { marginBottom: 12, maxWidth: "80%", paddingHorizontal: 16, paddingVertical: 10, borderRadius: 16 },
-  bubbleUser: { alignSelf: "flex-end", backgroundColor: "#1b4965" }, 
-  bubbleOther: { alignSelf: "flex-start", backgroundColor: "#e8eff4" }, 
-  bubbleTextUser: { color: "#ffffff", fontSize: 14 },
-  bubbleTextOther: { color: "#1b4965", fontSize: 14 },
-  
-  inputRowWrapper: { paddingHorizontal: 20, width: "100%" },
-  inputRow: { flexDirection: "row", alignItems: "center", backgroundColor: "#ffffff", borderRadius: 24, paddingHorizontal: 16, paddingVertical: 6, marginVertical: 12, borderWidth: 1, borderColor: "rgba(0,0,0,0.03)" },
-  input: { flex: 1, color: "#1b4965", fontSize: 14, paddingVertical: 8 },
-  sendButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#5dade2", alignItems: "center", justifyContent: "center", marginLeft: 8 },
-});
