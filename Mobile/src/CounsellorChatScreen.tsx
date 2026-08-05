@@ -7,9 +7,9 @@ import {
   TextInput,
   ActivityIndicator,
   Platform,
+  KeyboardAvoidingView,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Send, MessageSquare, ArrowLeft } from "lucide-react-native";
 import { Page, UserProfile } from "./types";
 import {
@@ -82,11 +82,18 @@ export default function CounsellorChatScreen({
 
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
 
   const scrollRef = useRef<ScrollView>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const insets = useSafeAreaInsets();
 
   const isUserCounsellor = user.role === "counsellor";
+
+  const activeStudentId =
+    typeof selectedStudent === "object" && selectedStudent !== null
+      ? selectedStudent.id
+      : selectedStudent;
 
   useEffect(() => {
     if (onChatStateChange) {
@@ -95,26 +102,12 @@ export default function CounsellorChatScreen({
   }, [selectedRoom, onChatStateChange]);
 
   useEffect(() => {
-    if (counsellor) {
+    if (counsellor?.id) {
       openDirectCounsellorRoom(counsellor.id);
     } else {
       loadChatRooms();
     }
-  }, [counsellor?.id]);
-
-  useEffect(() => {
-    const activeStudentId =
-      typeof selectedStudent === "object" ? selectedStudent?.id : selectedStudent;
-
-    if (activeStudentId && rooms.length > 0) {
-      const match = rooms.find(
-        (r) => (r as any).student === activeStudentId || r.user === activeStudentId
-      );
-      if (match) {
-        setSelectedRoom(match);
-      }
-    }
-  }, [selectedStudent, rooms]);
+  }, [counsellor?.id, activeStudentId]);
 
   async function loadChatRooms() {
     setLoadingRooms(true);
@@ -123,12 +116,11 @@ export default function CounsellorChatScreen({
       const activeRooms = await fetchCounsellorChatRooms();
       setRooms(activeRooms);
 
-      const activeStudentId =
-        typeof selectedStudent === "object" ? selectedStudent?.id : selectedStudent;
       if (activeStudentId) {
-        const match = activeRooms.find(
-          (r) => (r as any).student === activeStudentId || r.user === activeStudentId
-        );
+        const match = activeRooms.find((r: any) => {
+          const studentIdentifier = r.student || r.student_id || r.user || r.user_id;
+          return String(studentIdentifier) === String(activeStudentId);
+        });
         if (match) {
           setSelectedRoom(match);
         }
@@ -178,7 +170,7 @@ export default function CounsellorChatScreen({
               setMessages((prev) => (latest.length !== prev.length ? latest : prev));
             }
           } catch {
-            // Silent polling error handling
+            // Silent polling failure
           }
         }, POLL_INTERVAL_MS);
       } catch (e: any) {
@@ -212,6 +204,11 @@ export default function CounsellorChatScreen({
   };
 
   const handleBackPress = () => {
+    if (selectedRoom) {
+      setSelectedRoom(null);
+      return;
+    }
+
     if (onBack) {
       onBack();
       return;
@@ -219,10 +216,7 @@ export default function CounsellorChatScreen({
 
     if (selectedStudent) {
       onNavigate("student-insights" as Page);
-      return;
     }
-
-    setSelectedRoom(null);
   };
 
   const getRoomDisplayName = (room: ApiChatRoom) => {
@@ -252,123 +246,87 @@ export default function CounsellorChatScreen({
   const lastSeen = selectedRoom?.last_seen ?? counsellor?.last_seen;
 
   return (
-    <SafeAreaView
-      className="flex-1 bg-slate-100 dark:bg-slate-900"
-      edges={["bottom", "left", "right"]}
-    >
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
-        style={{ flex: 1 }}
-      >
-        {!selectedRoom ? (
-          /* --- INBOX LIST VIEW --- */
-          <View className="flex-1 px-5 pt-2">
-            <View className="flex-row items-center justify-between mb-1">
-              {(onBack || selectedStudent) && (
-                <TouchableOpacity onPress={handleBackPress} className="pr-2 py-1">
-                  <ArrowLeft size={20} className="text-slate-700 dark:text-slate-200" />
-                </TouchableOpacity>
-              )}
-              <Text className="text-lg font-bold text-sky-950 dark:text-sky-100 flex-1">
-                {isUserCounsellor ? "Student Conversations" : "Active Conversations"}
+    <SafeAreaView className="flex-1 bg-slate-100 dark:bg-slate-900" edges={["top", "left", "right"]}>
+      {!selectedRoom ? (
+        /* --- INBOX LIST VIEW --- */
+        <View className="flex-1 px-5 pt-2">
+          <View className="flex-row items-center justify-between mb-4">
+            {(onBack || selectedStudent) && (
+              <TouchableOpacity onPress={handleBackPress} className="pr-2 py-1">
+                <ArrowLeft size={20} className="text-slate-700 dark:text-slate-200" />
+              </TouchableOpacity>
+            )}
+            <Text className="text-lg font-bold text-sky-950 dark:text-sky-100 flex-1">
+              {isUserCounsellor ? "Student Conversations" : "Active Conversations"}
+            </Text>
+          </View>
+
+          {loadingRooms ? (
+            <View className="flex-1 items-center justify-center">
+              <ActivityIndicator size="large" color="#0284c7" />
+            </View>
+          ) : error ? (
+            <View className="flex-1 items-center justify-center p-4">
+              <Text className="text-red-500 text-center mb-2">{error}</Text>
+              <TouchableOpacity
+                onPress={loadChatRooms}
+                className="bg-sky-600 px-4 py-2 rounded-lg"
+              >
+                <Text className="text-white font-semibold">Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : rooms.length === 0 ? (
+            <View className="flex-1 items-center justify-center p-6">
+              <MessageSquare size={48} className="text-slate-300 dark:text-slate-600 mb-3" />
+              <Text className="text-slate-500 dark:text-slate-400 font-medium text-center">
+                No active conversations found.
               </Text>
             </View>
-
-            {loadingRooms ? (
-              <View className="flex-1 items-center justify-center px-6">
-                <ActivityIndicator color="#38bdf8" size="large" />
-              </View>
-            ) : error ? (
-              <View className="flex-1 items-center justify-center px-6">
-                <Text className="text-slate-600 dark:text-slate-400 text-sm text-center leading-relaxed">
-                  {error}
-                </Text>
+          ) : (
+            <ScrollView className="flex-1">
+              {rooms.map((room) => (
                 <TouchableOpacity
-                  className="mt-3 px-4 py-2 bg-sky-500 rounded-lg active:bg-sky-600"
-                  onPress={loadChatRooms}
+                  key={room.id}
+                  onPress={() => setSelectedRoom(room)}
+                  className="p-4 bg-white dark:bg-slate-800 rounded-xl mb-3 flex-row items-center border border-slate-200 dark:border-slate-700"
                 >
-                  <Text className="text-white font-semibold text-xs">Retry</Text>
+                  <View className="w-10 h-10 rounded-full bg-sky-500 items-center justify-center mr-3">
+                    <Text className="text-white font-bold text-sm">
+                      {initialsOf(getRoomDisplayName(room))}
+                    </Text>
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-bold text-slate-800 dark:text-slate-100 text-base">
+                      {getRoomDisplayName(room)}
+                    </Text>
+                    <Text className="text-xs text-slate-500 dark:text-slate-400 mt-1" numberOfLines={1}>
+                      {typeof room.last_message === "object"
+                        ? (room.last_message as any)?.message
+                        : room.last_message || "Tap to open chat"}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
-              </View>
-            ) : rooms.length === 0 ? (
-              <View className="flex-1 items-center justify-center px-6">
-                <MessageSquare size={40} color="#94a3b8" />
-                <Text className="text-slate-500 dark:text-slate-400 text-sm text-center leading-relaxed mt-3">
-                  {isUserCounsellor
-                    ? "No active student conversations found."
-                    : "No active chat channels found."}
-                </Text>
-              </View>
-            ) : (
-              <ScrollView
-                contentContainerStyle={{ paddingBottom: 24 }}
-                showsVerticalScrollIndicator={false}
-              >
-                {rooms.map((room) => {
-                  const displayName = getRoomDisplayName(room);
-                  return (
-                    <TouchableOpacity
-                      key={room.id}
-                      activeOpacity={0.8}
-                      className="flex-row items-center bg-white dark:bg-slate-800 rounded-2xl p-3.5 mb-2.5 border border-slate-200/80 dark:border-slate-700/60 shadow-sm"
-                      onPress={() => setSelectedRoom(room)}
-                    >
-                      <View className="relative mr-3">
-                        <View className="w-11 h-11 rounded-full bg-sky-500 items-center justify-center">
-                          <Text className="text-white font-bold text-xs">
-                            {initialsOf(displayName)}
-                          </Text>
-                        </View>
-                        {room.is_online && (
-                          <View className="w-3 h-3 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-800 absolute bottom-0 right-0" />
-                        )}
-                      </View>
-
-                      <View className="flex-1">
-                        <View className="flex-row items-center justify-between">
-                          <Text className="text-sky-950 dark:text-slate-100 font-bold text-sm">
-                            {displayName}
-                          </Text>
-                          {!room.is_online && room.last_seen && (
-                            <Text className="text-[10px] text-slate-400 dark:text-slate-500 ml-2">
-                              {formatLastSeen(room.last_seen)}
-                            </Text>
-                          )}
-                        </View>
-                        <Text
-                          className="text-slate-500 dark:text-slate-400 text-xs mt-0.5"
-                          numberOfLines={1}
-                        >
-                          {room.last_message?.message_text || "Opened a new discussion channel."}
-                        </Text>
-                      </View>
-                      <Text className="text-amber-600 dark:text-amber-500 text-lg font-semibold ml-2">
-                        →
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </View>
-        ) : (
-          /* --- FULL SCREEN ACTIVE CHAT VIEW --- */
-          <View className="flex-1 flex-col justify-between">
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      ) : (
+        /* --- ACTIVE CHAT VIEW --- */
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+        >
+          <View className="flex-1 flex-col">
+            {/* Header */}
             <View className="px-4 py-3 flex-row items-center border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800">
-              <TouchableOpacity
-                onPress={handleBackPress}
-                activeOpacity={0.7}
-                className="pr-3 py-1"
-              >
+              <TouchableOpacity onPress={handleBackPress} activeOpacity={0.7} className="pr-3 py-1">
                 <ArrowLeft size={22} className="text-slate-700 dark:text-slate-200" />
               </TouchableOpacity>
 
               <View className="relative mr-3">
                 <View className="w-9 h-9 rounded-full bg-sky-500 items-center justify-center">
-                  <Text className="text-white font-bold text-xs">
-                    {initialsOf(recipientName)}
-                  </Text>
+                  <Text className="text-white font-bold text-xs">{initialsOf(recipientName)}</Text>
                 </View>
                 {isOnline && (
                   <View className="w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-800 absolute bottom-0 right-0" />
@@ -376,100 +334,86 @@ export default function CounsellorChatScreen({
               </View>
 
               <View className="flex-1">
-                <Text className="text-sky-950 dark:text-sky-100 font-bold text-base">
-                  {recipientName}
-                </Text>
+                <Text className="text-sky-950 dark:text-sky-100 font-bold text-base">{recipientName}</Text>
                 <Text className="text-xs">
                   {isOnline ? (
-                    <Text className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Online
-                    </Text>
+                    <Text className="text-emerald-600 dark:text-emerald-400 font-semibold">Online</Text>
                   ) : (
-                    <Text className="text-slate-400 dark:text-slate-500">
-                      {formatLastSeen(lastSeen)}
-                    </Text>
+                    <Text className="text-slate-400 dark:text-slate-500">{formatLastSeen(lastSeen)}</Text>
                   )}
                 </Text>
               </View>
             </View>
 
-            {loadingMessages ? (
-              <View className="flex-1 justify-center items-center">
-                <ActivityIndicator color="#38bdf8" />
-              </View>
-            ) : error ? (
-              <View className="flex-1 justify-center items-center px-4">
-                <Text className="text-slate-600 dark:text-slate-400 text-sm text-center">
-                  {error}
-                </Text>
-              </View>
-            ) : (
-              <ScrollView
-                ref={scrollRef}
-                className="flex-1 px-4 my-2"
-                contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
-                showsVerticalScrollIndicator={false}
-                onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
-                keyboardShouldPersistTaps="handled"
-              >
-                {messages.length === 0 && (
-                  <Text className="text-slate-400 dark:text-slate-500 text-xs text-center mt-6">
-                    No conversation logs found. Send a message to check in.
-                  </Text>
-                )}
-                {messages.map((m) => {
-                  const fromMe = m.sender === user.id || m.sender_name === user.name;
-                  return (
-                    <View
-                      key={m.id}
-                      className={`mb-2.5 max-w-[80%] px-4 py-2.5 rounded-2xl ${
-                        fromMe
-                          ? "self-end bg-sky-600 text-white"
-                          : "self-start bg-slate-200 dark:bg-slate-800"
-                      }`}
-                    >
-                      <Text
-                        className={`text-sm ${
-                          fromMe
-                            ? "text-white"
-                            : "text-sky-950 dark:text-slate-100"
-                        }`}
-                      >
-                        {m.message_text}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            )}
-
-            <View className="px-4 py-2 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-800">
-              <View className="flex-row items-center bg-slate-100 dark:bg-slate-900 rounded-full px-4 py-1">
-                <TextInput
-                  placeholder="Type a message..."
-                  placeholderTextColor="#94a3b8"
-                  value={input}
-                  onChangeText={setInput}
-                  onSubmitEditing={handleSend}
-                  className="flex-1 text-sky-950 dark:text-slate-100 text-sm py-2"
-                />
-                <TouchableOpacity
-                  onPress={handleSend}
-                  activeOpacity={0.8}
-                  disabled={sending}
-                  className="w-8 h-8 rounded-full bg-sky-500 items-center justify-center ml-2"
+            {/* Message Area */}
+            <View className="flex-1 px-4 pt-2">
+              {loadingMessages && messages.length === 0 ? (
+                <View className="flex-1 items-center justify-center">
+                  <ActivityIndicator size="small" color="#0284c7" />
+                </View>
+              ) : (
+                <ScrollView
+                  ref={scrollRef}
+                  className="flex-1"
+                  contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end" }}
+                  onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
                 >
-                  {sending ? (
-                    <ActivityIndicator color="#ffffff" size="small" />
-                  ) : (
-                    <Send size={15} color="#ffffff" />
-                  )}
-                </TouchableOpacity>
-              </View>
+                  {messages.map((msg, idx) => {
+                    const isMe = String(msg.sender) === String(user.id);
+                    return (
+                      <View
+                        key={msg.id || idx}
+                        className={`mb-3 flex-row ${isMe ? "justify-end" : "justify-start"}`}
+                      >
+                        <View
+                          className={`max-w-[80%] px-4 py-2 rounded-2xl ${
+                            isMe
+                              ? "bg-sky-600 rounded-tr-none"
+                              : "bg-white dark:bg-slate-800 rounded-tl-none border border-slate-200 dark:border-slate-700"
+                          }`}
+                        >
+                          <Text
+                            className={`text-sm ${
+                              isMe ? "text-white" : "text-slate-800 dark:text-slate-100"
+                            }`}
+                          >
+                            {msg.message_text}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
+
+            {/* Input Bar */}
+            <View
+              className="p-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex-row items-center"
+              style={{ paddingBottom: isFocused ? 8 : Math.max(insets.bottom, 12) }}
+            >
+              <TextInput
+                value={input}
+                onChangeText={setInput}
+                onFocus={() => setIsFocused(true)}
+                onBlur={() => setIsFocused(false)}
+                placeholder="Type a message..."
+                placeholderTextColor="#94a3b8"
+                className="flex-1 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-4 py-2.5 rounded-full mr-2"
+              />
+              <TouchableOpacity
+                onPress={handleSend}
+                disabled={sending || !input.trim()}
+                className={`p-2.5 rounded-full ${
+                  input.trim() ? "bg-sky-600" : "bg-slate-300 dark:bg-slate-700"
+                }`}
+              >
+                <Send size={18} color="#ffffff" />
+              </TouchableOpacity>
             </View>
           </View>
-        )}
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      )}
     </SafeAreaView>
   );
 }

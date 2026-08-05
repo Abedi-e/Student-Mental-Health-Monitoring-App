@@ -5,8 +5,11 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import AppHeader from "./AppHeader";
 import MultiLineChart from "./MultiLineChart";
 import BarChart from "./BarChart";
@@ -22,6 +25,7 @@ interface CounsellorStudentInsightsScreenProps {
 }
 
 function shortDate(iso: string): string {
+  if (!iso) return "";
   const d = new Date(iso);
   return `${
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][
@@ -34,6 +38,7 @@ const TOOL_LABELS: Record<string, string> = {
   breathing: "Breathing",
   relaxation: "Relaxation",
   music: "Calming Music",
+  journal: "Journaling",
 };
 
 export default function CounsellorStudentInsightsScreen({
@@ -45,6 +50,7 @@ export default function CounsellorStudentInsightsScreen({
 }: CounsellorStudentInsightsScreenProps) {
   const [insights, setInsights] = useState<ApiStudentInsights | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -63,6 +69,155 @@ export default function CounsellorStudentInsightsScreen({
       }
     })();
   }, [studentId]);
+
+  // --- PDF GENERATION LOGIC ---
+  const handleExportPDF = async () => {
+    if (!insights) return;
+    setExportingPdf(true);
+
+    try {
+      const dass21Records = (insights.assessment_history || [])
+        .filter((a) => a.template_key === "dass21")
+        .sort((a, b) => a.completed_at.localeCompare(b.completed_at));
+
+      const pss10Records = (insights.assessment_history || [])
+        .filter((a) => a.template_key === "pss10")
+        .sort((a, b) => a.completed_at.localeCompare(b.completed_at));
+
+      // 1. DASS-21 Table Rows
+      const dass21Rows = dass21Records
+        .map(
+          (a) => `
+          <tr>
+            <td>${shortDate(a.completed_at)}</td>
+            <td style="color:#0284c7;">${a.depression_score ?? 0}</td>
+            <td style="color:#d97706;">${a.anxiety_score ?? 0}</td>
+            <td style="color:#dc2626;">${a.stress_score ?? 0}</td>
+          </tr>`
+        )
+        .join("");
+
+      // 2. PSS-10 Table Rows
+      const pss10Rows = pss10Records
+        .map(
+          (a) => `
+          <tr>
+            <td>${shortDate(a.completed_at)}</td>
+            <td style="color:#0284c7;"><strong>${a.total_score ?? 0} / 40</strong></td>
+          </tr>`
+        )
+        .join("");
+
+      // 3. Self-Care Tool Usage Bars
+      const maxToolCount = Math.max(
+        ...(insights.engagement_summary || []).map((e) => e.completed_count),
+        1
+      );
+      const toolRows = (insights.engagement_summary || [])
+        .map((e) => {
+          const label = TOOL_LABELS[e.tool_type] || e.tool_type;
+          const pct = Math.round((e.completed_count / maxToolCount) * 100);
+          return `
+            <div style="margin-bottom: 12px;">
+              <div style="display:flex; justify-content:space-between; font-size: 13px; margin-bottom: 4px;">
+                <span>${label}</span>
+                <strong>${e.completed_count} sessions completed</strong>
+              </div>
+              <div style="background-color:#f1f5f9; height:10px; border-radius:5px; overflow:hidden;">
+                <div style="background-color:#0284c7; width:${pct}%; height:100%;"></div>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      // 4. Appointment History Table Rows
+      const appointmentRows = (insights.appointments || [])
+        .map(
+          (a) => `
+          <tr>
+            <td>${new Date(a.appointment_date).toLocaleDateString()} ${new Date(
+            a.appointment_date
+          ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</td>
+            <td style="text-transform: capitalize;"><strong>${a.status}</strong></td>
+            <td>${a.notes || "<em>No notes recorded</em>"}</td>
+          </tr>`
+        )
+        .join("");
+
+      // 5. Build Complete HTML Layout
+      const htmlContent = `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8" />
+            <title>Student Wellness Insights Report</title>
+            <style>
+              body { font-family: Helvetica, Arial, sans-serif; color: #1e293b; padding: 24px; margin: 0; }
+              .header { border-bottom: 2px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 20px; }
+              .header h1 { margin: 0; color: #0f172a; font-size: 22px; }
+              .header p { margin: 4px 0 0; color: #64748b; font-size: 12px; }
+              .section-title { font-size: 15px; font-weight: bold; color: #0369a1; margin-top: 24px; margin-bottom: 10px; border-left: 4px solid #0284c7; padding-left: 8px; }
+              table { width: 100%; border-collapse: collapse; margin-top: 8px; margin-bottom: 16px; font-size: 12px; }
+              th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+              th { background-color: #f8fafc; color: #475569; font-weight: 600; }
+              .footer { margin-top: 36px; text-align: center; font-size: 10px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+            </style>
+          </head>
+          <body>
+            <div class="header">
+              <h1>Student Wellness Insights Report</h1>
+              <p><strong>Student:</strong> ${insights.student_name || "N/A"}</p>
+              <p><strong>Generated By:</strong> ${user.name || "Counsellor"} on ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}</p>
+            </div>
+
+            <!-- DASS-21 HISTORY -->
+            <div class="section-title">DASS-21 Assessment History</div>
+            ${
+              dass21Rows
+                ? `<table><thead><tr><th>Date</th><th>Depression</th><th>Anxiety</th><th>Stress</th></tr></thead><tbody>${dass21Rows}</tbody></table>`
+                : `<p style="font-size:12px; color:#64748b;">No DASS-21 assessments logged.</p>`
+            }
+
+            <!-- PSS-10 HISTORY -->
+            <div class="section-title">PSS-10 Perceived Stress Trend</div>
+            ${
+              pss10Rows
+                ? `<table><thead><tr><th>Date</th><th>Total Stress Score</th></tr></thead><tbody>${pss10Rows}</tbody></table>`
+                : `<p style="font-size:12px; color:#64748b;">No PSS-10 assessments logged.</p>`
+            }
+
+            <!-- SELF-CARE ENGAGEMENT -->
+            <div class="section-title">Self-Care Tool Engagement</div>
+            ${toolRows || `<p style="font-size:12px; color:#64748b;">No tool activity recorded.</p>`}
+
+            <!-- APPOINTMENT HISTORY -->
+            <div class="section-title">Appointment History</div>
+            ${
+              appointmentRows
+                ? `<table><thead><tr><th>Date & Time</th><th>Status</th><th>Notes</th></tr></thead><tbody>${appointmentRows}</tbody></table>`
+                : `<p style="font-size:12px; color:#64748b;">No appointments recorded for this student.</p>`
+            }
+
+            <div class="footer">
+              Confidential Student Record — Prepared for Professional Counselling Use Only
+            </div>
+          </body>
+        </html>
+      `;
+
+      // 6. Generate and Share File
+      const { uri } = await Print.printToFileAsync({ html: htmlContent });
+      await Sharing.shareAsync(uri, {
+        UTI: ".pdf",
+        mimeType: "application/pdf",
+        dialogTitle: `Export Report - ${insights.student_name}`,
+      });
+    } catch (err: any) {
+      Alert.alert("Export Error", err?.message || "Could not generate student PDF report.");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   if (!studentId) {
     return (
@@ -124,8 +279,8 @@ export default function CounsellorStudentInsightsScreen({
 
         {!loading && insights && (
           <>
-            {/* Header: Student Name + Chat Action */}
-            <View className="flex-row items-center justify-between mt-2 mb-6 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+            {/* Header: Student Name + Actions */}
+            <View className="flex-row items-center justify-between mt-2 mb-4 bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shadow-sm">
               <View className="flex-1 mr-3">
                 <Text className="text-sky-950 dark:text-sky-100 font-bold text-xl">
                   {insights.student_name}
@@ -135,9 +290,9 @@ export default function CounsellorStudentInsightsScreen({
                 </Text>
               </View>
 
-              {/* 🟢 CHAT BUTTON */}
               <TouchableOpacity
-                onPress={() => onNavigate("counsellorChat", { selectedStudentId: studentId })}                activeOpacity={0.8}
+                onPress={() => onNavigate("counsellorChat", { selectedStudentId: studentId })}
+                activeOpacity={0.8}
                 className="bg-sky-500 hover:bg-sky-600 px-4 py-2.5 rounded-xl shadow-sm flex-row items-center justify-center"
               >
                 <Text className="text-white font-semibold text-xs">
@@ -145,6 +300,22 @@ export default function CounsellorStudentInsightsScreen({
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {/* 📄 EXPORT PDF BUTTON */}
+            <TouchableOpacity
+              onPress={handleExportPDF}
+              disabled={exportingPdf}
+              activeOpacity={0.8}
+              className="bg-sky-600 active:bg-sky-700 py-3 px-4 rounded-xl flex-row justify-center items-center mb-4 shadow-sm"
+            >
+              {exportingPdf ? (
+                <ActivityIndicator color="#ffffff" size="small" />
+              ) : (
+                <Text className="text-white font-semibold text-sm">
+                  📄 Download Student PDF Report
+                </Text>
+              )}
+            </TouchableOpacity>
 
             {/* DASS-21 Trend */}
             <Text className="text-sky-950 dark:text-sky-100 font-bold text-base mt-3 mb-2.5">

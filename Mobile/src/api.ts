@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
+import * as Crypto from "expo-crypto";
 
 const DEFAULT_URL = Platform.OS === 'android' 
   ? 'http://10.0.2.2:8000/api' 
@@ -9,6 +10,7 @@ export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_URL;
 
 const ACCESS_TOKEN_KEY = "accessToken";
 const REFRESH_TOKEN_KEY = "refreshToken";
+const STABLE_DEVICE_UUID_KEY = "STABLE_DEVICE_UUID";
 
 // --- Interfaces ----------------------------------------------------------
 
@@ -86,7 +88,7 @@ export interface ApiAppointment {
   location: string | null;
   appointment_date: string;
   notes: string | null;
-  status: "upcoming" | "completed" | "cancelled";
+  status: "upcoming" | "completed" | "cancelled" | "unattended";
   created_at: string;
   updated_at: string;
 }
@@ -208,7 +210,33 @@ export interface UserSummaryStats {
   musicSessions: number;
 }
 
-// --- Token Storage -----------------------------------------------------
+// --- Device Persistence & Token Storage ----------------------------------
+
+/**
+ * Returns the persisted device UUID, generating and saving one if it doesn't exist yet.
+ */
+export async function getOrCreateDeviceUUID(): Promise<string> {
+  try {
+    let deviceId = await AsyncStorage.getItem(STABLE_DEVICE_UUID_KEY);
+    if (!deviceId) {
+      try {
+        deviceId = Crypto.randomUUID();
+      } catch {
+        // Fallback generator if running in legacy JS contexts
+        deviceId = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          const v = c === "x" ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
+      }
+      await AsyncStorage.setItem(STABLE_DEVICE_UUID_KEY, deviceId);
+    }
+    return deviceId;
+  } catch (error) {
+    console.error("Error retrieving device UUID:", error);
+    throw new Error("Unable to identify device.");
+  }
+}
 
 async function getAccessToken(): Promise<string | null> {
   try {
@@ -386,6 +414,16 @@ export async function registerAnonymous(deviceId: string): Promise<void> {
   if (!res.ok) throw new Error(await parseErrorResponse(res));
   const data = await safeParseJson<{ access: string; refresh: string }>(res);
   await storeTokens(data.access, data.refresh);
+}
+
+/**
+ * Handles end-to-end persistent anonymous login for this device.
+ * Obtains the device UUID, logs into/creates the user account, and returns user data.
+ */
+export async function loginOrRegisterAnonymous(): Promise<ApiUser> {
+  const deviceId = await getOrCreateDeviceUUID();
+  await registerAnonymous(deviceId);
+  return await fetchMe();
 }
 
 export async function fetchMe(): Promise<ApiUser> {

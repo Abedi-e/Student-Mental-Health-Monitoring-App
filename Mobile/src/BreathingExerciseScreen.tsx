@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, TouchableOpacity, ScrollView, SafeAreaView, Animated, Easing } from "react-native";
+import { View, Text, TouchableOpacity, ScrollView, Animated, Easing, Platform, StatusBar } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import AppHeader from "./AppHeader";
 import { Page, UserProfile } from "./types";
 
@@ -69,17 +70,21 @@ export default function BreathingExerciseScreen({
     onSessionComplete();
   };
 
-  return (
-    <SafeAreaView className="flex-1 bg-[#eef7f2] dark:bg-slate-900">
-      <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
-      <ScrollView
-        className="px-6"
-        contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2 self-start">
-          <Text className="text-slate-600 dark:text-slate-400 font-medium text-sm">← Back</Text>
-        </TouchableOpacity>
+return (
+  <View className="flex-1 bg-[#eef7f2] dark:bg-slate-900 style={{ paddingTop: 56 }}">
+    {/* Explicit spacer to force the header down past the Android status bar/camera notch */}
+    <View style={{ height: Platform.OS === "android" ? (StatusBar.currentHeight || 40) : 44 }} />
+
+    <AppHeader userName={user.name} onMenuPress={onOpenMenu} onAvatarPress={() => onNavigate("profile")} />
+
+    <ScrollView
+      className="px-6"
+      contentContainerStyle={{ paddingBottom: 48, flexGrow: 1 }}
+      showsVerticalScrollIndicator={false}
+    >
+      <TouchableOpacity onPress={onBack} activeOpacity={0.7} className="my-2 self-start">
+        <Text className="text-slate-600 dark:text-slate-400 font-medium text-sm">← Back</Text>
+      </TouchableOpacity>
 
         <Text className="text-sky-950 dark:text-sky-100 font-bold text-2xl text-center mt-2">
           Take a moment
@@ -124,6 +129,6 @@ export default function BreathingExerciseScreen({
           <Text className="text-sky-950 dark:text-sky-100 font-semibold text-base">Pause</Text>
         </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }

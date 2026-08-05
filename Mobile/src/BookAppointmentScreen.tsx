@@ -11,6 +11,7 @@ import {
   FlatList,
   useColorScheme,
 } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import AppHeader from "./AppHeader";
 import { Calendar } from "react-native-calendars";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -36,13 +37,20 @@ interface BookAppointmentScreenProps {
   onBack: () => void;
 }
 
+/**
+ * Converts JS getUTCDay() (0=Sun, 1=Mon...6=Sat) 
+ * to Django/Python weekday (0=Mon, 1=Tue...6=Sun)
+ */
 function toBackendWeekday(jsWeekday: number): number {
   return (jsWeekday + 6) % 7;
 }
 
+/**
+ * UTC-safe ISO date string parser to prevent timezone shifts from changing the weekday
+ */
 function weekdayOfISODate(dateISO: string): number {
   const [y, m, d] = dateISO.split("-").map(Number);
-  return new Date(y, m - 1, d).getDay();
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
 function formatSlotTime(hhmmss: string): string {
@@ -56,23 +64,13 @@ function formatSlotTime(hhmmss: string): string {
 
 function formatDateLabel(dateISO: string): string {
   const [y, m, d] = dateISO.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getDay()];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getUTCDay()];
   const month = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ][date.getMonth()];
-  return `${weekday}, ${date.getDate()} ${month}`;
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ][date.getUTCMonth()];
+  return `${weekday}, ${date.getUTCDate()} ${month}`;
 }
 
 export default function BookAppointmentScreen({
@@ -120,11 +118,14 @@ export default function BookAppointmentScreen({
     }
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // Re-fetch data every time screen receives focus
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
-  const counsellor = counsellors.find((c) => c.id === selectedCounsellorId) || null;
+  const counsellor = counsellors.find((c) => String(c.id) === String(selectedCounsellorId)) || null;
 
   const isDayDisabled = useCallback(
     (dateString: string) => {
@@ -132,7 +133,7 @@ export default function BookAppointmentScreen({
 
       const targetWeekday = toBackendWeekday(weekdayOfISODate(dateString));
       const worksThisDay = counsellor.availability_slots.some(
-        (slot) => slot.weekday === targetWeekday
+        (slot) => Number(slot.weekday) === targetWeekday
       );
 
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -147,7 +148,7 @@ export default function BookAppointmentScreen({
 
     const targetWeekday = toBackendWeekday(weekdayOfISODate(selectedDateISO));
     return counsellor.availability_slots
-      .filter((slot) => slot.weekday === targetWeekday)
+      .filter((slot) => Number(slot.weekday) === targetWeekday)
       .sort((a, b) => a.slot_time.localeCompare(b.slot_time));
   }, [selectedDateISO, counsellor]);
 
@@ -156,7 +157,6 @@ export default function BookAppointmentScreen({
     return timesForSelectedDate.find((s) => s.slot_time === selectedTime) || null;
   }, [timesForSelectedDate, selectedTime]);
 
-  // Calendar Markings
   // Calendar Markings
   const calendarMarkings = useMemo(() => {
     const config: Record<string, any> = {};
@@ -178,7 +178,7 @@ export default function BookAppointmentScreen({
       const day = String(dateObj.getDate()).padStart(2, "0");
       const dateString = `${year}-${month}-${day}`;
 
-      const backendWeekday = toBackendWeekday(dateObj.getDay());
+      const backendWeekday = toBackendWeekday(weekdayOfISODate(dateString));
 
       if (availableWeekdays.includes(backendWeekday)) {
         config[dateString] = {
@@ -248,7 +248,6 @@ export default function BookAppointmentScreen({
           try {
             await updateAppointment(appt.id, { status: "cancelled" });
             
-            // Forcefully update local state by mapping and overriding status
             setAppointments((prev) =>
               prev.map((a) => (String(a.id) === String(appt.id) ? { ...a, status: "cancelled" } : a))
             );
@@ -347,7 +346,7 @@ export default function BookAppointmentScreen({
     }
   };
 
-const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() === "upcoming");
+  const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() === "upcoming");
 
   if (loading) {
     return (
@@ -410,11 +409,28 @@ const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() =
               Your Upcoming Appointments
             </Text>
             {upcoming.map((a) => {
-              const apptCounsellor = counsellors.find((c) => c.id === a.counsellor);
-              const counsellorName = a.counsellor_name || apptCounsellor?.name || "Counsellor";
-              
-              // Extract location from appointment data or selected slot, default to "N/A"
-              const location = (a as any).location || "N/A";
+                const apptCounsellor = counsellors.find((c) => String(c.id) === String(a.counsellor));
+                const counsellorName = a.counsellor_name || apptCounsellor?.name || "Counsellor";
+                
+                // 1. Check if direct field exists on appointment object
+                let location = (a as any).location || (a as any).location_name;
+
+                // 2. If not found, look up the location from the counsellor's availability slots
+                if (!location && apptCounsellor?.availability_slots) {
+                  const apptTime = a.appointment_date.slice(11, 19); // "HH:MM:SS" or "HH:MM"
+                  const apptWeekday = toBackendWeekday(weekdayOfISODate(a.appointment_date.slice(0, 10)));
+                  
+                  const matchedSlot = apptCounsellor.availability_slots.find(
+                    (slot) => Number(slot.weekday) === apptWeekday && slot.slot_time.startsWith(apptTime.slice(0, 5))
+                  );
+                  
+                  if (matchedSlot?.location) {
+                    location = matchedSlot.location;
+                  }
+                }
+
+                // Fallback if still not found
+                location = location || "Consultation Office";
 
               return (
                 <View
@@ -430,7 +446,6 @@ const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() =
                     {formatSlotTime(a.appointment_date.slice(11, 19))}
                   </Text>
 
-                  {/* LOCATION DISPLAY */}
                   <View className="flex-row items-center mt-2">
                     <MapPin size={14} color={isDark ? "#94a3b8" : "#64748b"} />
                     <Text className="text-slate-500 dark:text-slate-400 text-xs font-medium ml-1.5">
@@ -682,14 +697,14 @@ const upcoming = appointments.filter((a) => a.status && a.status.toLowerCase() =
             </Text>
             <FlatList
               data={counsellors}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item) => String(item.id)}
               showsVerticalScrollIndicator={true}
               renderItem={({ item }) => {
-                const isSelected = item.id === selectedCounsellorId;
+                const isSelected = String(item.id) === String(selectedCounsellorId);
                 return (
                   <TouchableOpacity
                     onPress={() => {
-                      if (selectedCounsellorId !== item.id) {
+                      if (String(selectedCounsellorId) !== String(item.id)) {
                         setSelectedCounsellorId(item.id);
                         setSelectedDateISO(null);
                         setSelectedTime(null);
